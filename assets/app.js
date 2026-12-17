@@ -1067,10 +1067,13 @@
 
     try {
       var res, regressors, sampleIdx = null;
-      if (est === 'iv') {
-        var endog = ivEndog.get(), inst = ivInst.get();
-        if (!endog.length) return toast('请选择内生解释变量', true);
-        if (!inst.length) return toast('请选择工具变量', true);
+      var ivE = est === 'iv' ? ivEndog.get() : [], ivI = est === 'iv' ? ivInst.get() : [];
+      var doIV = est === 'iv' && ivE.length > 0 && ivI.length > 0;
+      if (est === 'iv' && !doIV && ivE.length) {
+        xs = xs.concat(ivE.filter(function (n) { return xs.indexOf(n) < 0 && cs.indexOf(n) < 0; }));
+      }
+      if (doIV) {
+        var endog = ivE, inst = ivI;
         var overlap = inst.filter(function (n) { return cs.indexOf(n) >= 0 || endog.indexOf(n) >= 0; });
         if (overlap.length) return toast('工具变量不能同时作为控制变量或内生变量：' + overlap.join('、'), true);
         var namesI = [y].concat(cs, endog, inst, se === 'cluster' ? [cluster] : []);
@@ -1168,8 +1171,8 @@
 
       var nm = $('#modelName').value.trim() || ('模型 ' + (S.models.length + 1));
       var model = {
-        id: 'm' + (++S.seq), name: nm, res: res, est: est, y: y, xs: xs, cs: cs,
-        endog: est === 'iv' ? ivEndog.get() : [], inst: est === 'iv' ? ivInst.get() : [],
+        id: 'm' + (++S.seq), name: nm, res: res, est: (est === 'iv' && !doIV) ? 'ols' : est, y: y, xs: xs, cs: cs,
+        endog: doIV ? ivE : [], inst: doIV ? ivI : [],
         feMode: (est === 're' || est === 'fd' || est === 'abgmm') ? 'none' : feMode,
         feEntity: feEntity, feTime: feTime, se: est === 'qreg' ? 'ols' : se, cluster: cluster,
         idx: sampleIdx, saved: false, created: new Date()
@@ -1178,7 +1181,8 @@
       renderResult(model);
       renderDiagModelSelect();
       renderDiag(model);
-      toast('估计完成：N=' + res.n + '，' + estTitle(model));
+      if (est === 'iv' && !doIV) toast('未同时指定内生变量与工具变量，已按普通回归估计（N=' + res.n + '）');
+      else toast('估计完成：N=' + res.n + '，' + estTitle(model));
     } catch (e) {
       toast(e.message || '估计失败', true);
     }
@@ -3497,7 +3501,7 @@
         re: '随机效应需要指定个体变量（面板设定），按 Swamy-Arora 分解方差分量。',
         fd: '一阶差分需要个体与时间变量，按个体对时间排序后取差分。',
         abgmm: '差分 GMM 需要个体与时间变量；以因变量二阶滞后作工具变量，并报告 Hansen J。',
-        iv: '工具变量不要与控制变量、内生变量重复；第一阶段 F 大于 10 才较可靠。',
+        iv: '内生变量与工具变量均为可选：两项都填写时估计 2SLS，留空则按普通回归估计；第一阶段 F 大于 10 才较可靠。',
         logit: 'Logit 要求因变量为 0/1；报告 z 值、Pseudo R² 与平均边际效应。',
         probit: 'Probit 要求因变量为 0/1；系数为潜变量尺度。',
         poisson: 'Poisson 要求因变量为非负整数；可按聚类变量给稳健标准误。',
