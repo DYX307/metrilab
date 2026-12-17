@@ -518,6 +518,11 @@
       for (var si = 0; si < wres.coefs.length; si++) {
         wres.coefs[si].se *= Math.sqrt(ratio);
       }
+      if (wres.vcov) {
+        for (var vi = 0; vi < wres.vcov.length; vi++) {
+          for (var vj = 0; vj < wres.vcov.length; vj++) wres.vcov[vi][vj] *= ratio;
+        }
+      }
     }
     // 用修正后的自由度重算 p 值与置信区间
     var tc = tQuantile(0.05, wres.df);
@@ -690,19 +695,33 @@
       coefs.push({ name: names[jj], b: beta[jj], se: se, t: tv, p: pv, star: stars(pv), lo: beta[jj] - tc2 * se, hi: beta[jj] + tc2 * se });
     }
     var r2 = sst > 0 ? 1 - ssr / sst : NaN;
+    // 过度识别检验（Sargan）：工具变量数多于内生变量时可用
+    var sargan = NaN, sarganDf = nz - ne, sarganP = NaN;
+    if (sarganDf > 0) {
+      var bz = qrSolve(Z, resid), ssrZ = 0;
+      for (i = 0; i < n; i++) {
+        var ez = resid[i] - dot(Z[i], bz);
+        ssrZ += ez * ez;
+      }
+      sargan = ssr > 0 ? n * (1 - ssrZ / ssr) : NaN;
+      sarganP = isFinite(sargan) ? chi2Pvalue(sargan, sarganDf) : NaN;
+    }
     return {
       type: 'iv', coefs: coefs, n: n, k: k, df: df, r2: r2,
       r2adj: 1 - (1 - r2) * (n - 1) / df, sigma: Math.sqrt(sigma2),
       resid: resid, fitted: fitted, ymean: mY, ysd: sd(spec.y), fe: [],
       seType: spec.se || 'ols', clusterName: spec.clusterName || null,
-      firstF: firstF, design: Xfull, designNames: names
+      firstF: firstF, sargan: sargan, sarganDf: sarganDf, sarganP: sarganP,
+      design: Xfull, designNames: names
     };
   }
 
   var API = {
     mean: mean, sd: sd, quantile: quantile, describe: describe, correlation: correlation,
     normCdf: normCdf, tPvalue: tPvalue, chi2Pvalue: chi2Pvalue, tQuantile: tQuantile,
-    regress: regress, ivreg: ivreg, vif: vif, bpTest: bpTest, jbTest: jbTest, stars: stars
+    regress: regress, ivreg: ivreg, vif: vif, bpTest: bpTest, jbTest: jbTest, stars: stars,
+    dot: dot, sortNum: sortNum, lgamma: lgamma, ibeta: ibeta,
+    xtx: xtx, inverse: inverse, qrSolve: qrSolve, fitCore: fitCore
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   global.MLStats = API;

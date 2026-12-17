@@ -17,7 +17,7 @@
       </svg>
     </div>
     <div class="brand-text">
-      <b>计量工坊</b>
+      <b>DYX-STA</b>
       <span>MetriLab</span>
     </div>
   </div>
@@ -48,13 +48,25 @@
       <svg viewBox="0 0 24 24"><path d="M4 19h16M6 15l4-5 3 3 5-7"/><circle cx="18" cy="6" r="1.4"/></svg>
       回归估计<span class="rail-num">04</span>
     </button>
+    <button class="rail-item" data-page="p-did">
+      <svg viewBox="0 0 24 24"><path d="M4 18V6M4 12h7l3-6h6"/><circle cx="11" cy="12" r="1.6"/><path d="M15 18h5M17.5 15.5v5"/></svg>
+      政策评估 DID<span class="rail-num">05</span>
+    </button>
+    <button class="rail-item" data-page="p-mech">
+      <svg viewBox="0 0 24 24"><path d="M4 12h4l3-7 3 14 3-7h3"/></svg>
+      机制检验<span class="rail-num">06</span>
+    </button>
+    <button class="rail-item" data-page="p-spatial">
+      <svg viewBox="0 0 24 24"><circle cx="7" cy="8" r="2.2"/><circle cx="17" cy="7" r="2.2"/><circle cx="12" cy="17" r="2.2"/><path d="M9 9l6-1M8.5 10l2.5 5M16 9l-3 6"/></svg>
+      空间计量<span class="rail-num">07</span>
+    </button>
     <button class="rail-item" data-page="p-diag">
       <svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.4 8-8 9-4.6-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg>
-      诊断检验<span class="rail-num">05</span>
+      诊断检验<span class="rail-num">08</span>
     </button>
     <button class="rail-item" data-page="p-export">
       <svg viewBox="0 0 24 24"><path d="M12 4v11M8 12l4 4 4-4"/><path d="M5 19h14"/></svg>
-      结果与导出<span class="rail-num">06</span>
+      结果与导出<span class="rail-num">09</span>
     </button>
     <div class="rail-group">其他</div>
     <button class="rail-item" data-page="p-deploy">
@@ -246,6 +258,7 @@
                     <option value="z">标准化 z</option>
                     <option value="center">中心化</option>
                     <option value="square">平方</option>
+                    <option value="binary">二值化（大于中位数=1）</option>
                   </select>
                 </div>
                 <div class="field" style="margin-bottom:10px">
@@ -411,9 +424,17 @@
         <div class="field">
           <label>估计方法</label>
           <select class="sel" id="estMethod">
-            <option value="ols">OLS / 固定效应</option>
-            <option value="iv">两阶段最小二乘（IV）</option>
+            <option value="ols">线性回归（OLS / 固定效应）</option>
+            <option value="re">随机效应（RE）</option>
+            <option value="fd">一阶差分（FD）</option>
+            <option value="abgmm">动态面板（差分 GMM）</option>
+            <option value="iv">两阶段最小二乘（IV / 2SLS）</option>
+            <option value="logit">Logit（二值选择）</option>
+            <option value="probit">Probit（二值选择）</option>
+            <option value="poisson">Poisson（计数模型）</option>
+            <option value="qreg">分位数回归</option>
           </select>
+          <div class="hint" id="estHint">固定效应用个体/时间变量做组内变换；聚类标准误按所选变量聚合。</div>
         </div>
         <div class="field">
           <label>因变量</label>
@@ -438,7 +459,17 @@
             <div class="hint">工具变量不要与控制变量、内生变量重复；第一阶段 F 值大于 10 才较可靠。</div>
           </div>
         </div>
-        <div class="field">
+        <div class="field" id="tauField" style="display:none">
+          <label>分位点 τ</label>
+          <select class="sel" id="qTau">
+            <option value="0.1">τ = 0.10</option>
+            <option value="0.25">τ = 0.25</option>
+            <option value="0.5" selected>τ = 0.50（中位数）</option>
+            <option value="0.75">τ = 0.75</option>
+            <option value="0.9">τ = 0.90</option>
+          </select>
+        </div>
+        <div class="field" id="feField">
           <label>固定效应</label>
           <div class="seg" id="feSeg">
             <button data-fe="none" class="on">无</button>
@@ -475,12 +506,322 @@
       </aside>
     </section>
 
-    <!-- ============ 05 诊断检验 ============ -->
+    <!-- ============ 05 政策评估（DID） ============ -->
+    <section class="page" id="p-did">
+      <div class="main">
+        <div class="pg-head">
+          <div>
+            <div class="crumb">Policy · 05</div>
+            <h1>政策评估（DID）</h1>
+            <p>两期与多期双重差分、事件研究与平行趋势检验、交错处理的异质性稳健估计、PSM-DID、三重差分与安慰剂检验。</p>
+          </div>
+        </div>
+        <div class="grid-4" id="didStats"></div>
+        <div class="seg" id="didModeSeg" style="margin:16px 0">
+          <button data-did="base" class="on">基准 DID</button>
+          <button data-did="event">事件研究</button>
+          <button data-did="parallel">平行趋势检验</button>
+          <button data-did="stagger">交错稳健</button>
+          <button data-did="psm">PSM-DID</button>
+          <button data-did="ddd">三重差分</button>
+          <button data-did="placebo">安慰剂</button>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3 id="didTitle">基准 DID</h3><span class="meta" id="didMeta">尚未运行</span>
+            <button class="btn sm" id="btnDIDCopy" style="margin-left:auto">复制结果</button>
+          </div>
+          <div class="card-b flush" id="didResult">
+            <div class="note" style="padding:16px 18px">在右侧设定处理变量与面板维度，然后点击「运行 DID 分析」。两期设定用「处理组 × 政策后时期」，多期设定用「首次处理年份」识别交错政策。</div>
+          </div>
+        </div>
+      </div>
+      <aside class="params">
+        <div class="params-title">处理设定<span>SETUP</span></div>
+        <div class="field">
+          <label>处理结构</label>
+          <div class="seg" id="didTypeSeg">
+            <button data-dt="two" class="on">两期</button>
+            <button data-dt="staggered">多期</button>
+            <button data-dt="continuous">连续</button>
+          </div>
+          <div class="hint">两期：处理组 × 政策后；多期：各城市政策年份不同；连续：处理强度 × 政策后。</div>
+        </div>
+        <div class="field">
+          <label>因变量</label>
+          <select class="sel" id="didY"><option value="">请选择</option></select>
+        </div>
+        <div class="field" id="didTreatField">
+          <label>处理组变量（0/1）</label>
+          <select class="sel" id="didTreat"><option value="">请选择</option></select>
+        </div>
+        <div class="field" id="didPostField">
+          <label>政策后时期（0/1）</label>
+          <select class="sel" id="didPost"><option value="">请选择</option></select>
+        </div>
+        <div class="field" id="didFirstField" style="display:none">
+          <label>首次处理年份</label>
+          <select class="sel" id="didFirst"><option value="">请选择</option></select>
+          <div class="hint">从未处理的个体填 0 或留空。</div>
+        </div>
+        <div class="field" id="didIntField" style="display:none">
+          <label>处理强度变量</label>
+          <select class="sel" id="didInt"><option value="">请选择</option></select>
+        </div>
+        <div class="field">
+          <label>个体变量</label>
+          <select class="sel" id="didEntity"><option value="">请选择</option></select>
+        </div>
+        <div class="field">
+          <label>时间变量</label>
+          <select class="sel" id="didTime"><option value="">请选择</option></select>
+        </div>
+        <div class="field">
+          <label>控制变量</label>
+          <div class="picker" id="didC"></div>
+        </div>
+        <div class="field">
+          <label>标准误</label>
+          <div class="seg" id="didSeSeg">
+            <button data-se="hc1" class="on">稳健</button>
+            <button data-se="cluster">聚类</button>
+          </div>
+        </div>
+        <div class="field" id="didClusterField" style="display:none">
+          <label>聚类变量</label>
+          <select class="sel" id="didCluster"><option value="">请选择</option></select>
+        </div>
+        <div class="field" id="didWinField" style="display:none">
+          <label>事件窗口（前置 / 后置）</label>
+          <div style="display:flex;gap:8px">
+            <select class="sel" id="didPreWin">
+              <option value="2">前 2 期</option>
+              <option value="3" selected>前 3 期</option>
+              <option value="4">前 4 期</option>
+            </select>
+            <select class="sel" id="didPostWin">
+              <option value="3">后 3 期</option>
+              <option value="4" selected>后 4 期</option>
+              <option value="5">后 5 期</option>
+              <option value="6">后 6 期</option>
+            </select>
+          </div>
+        </div>
+        <div class="field" id="didSField" style="display:none">
+          <label>第三维分组变量（0/1）</label>
+          <select class="sel" id="didS"><option value="">请选择</option></select>
+        </div>
+        <div class="field" id="didPsmField" style="display:none">
+          <label>匹配设定</label>
+          <div style="display:flex;gap:8px">
+            <select class="sel" id="psmK">
+              <option value="1" selected>1 : 1</option>
+              <option value="2">1 : 2</option>
+              <option value="3">1 : 3</option>
+            </select>
+            <select class="sel" id="psmCaliper">
+              <option value="0.02">卡尺 0.02</option>
+              <option value="0.05" selected>卡尺 0.05</option>
+              <option value="0.10">卡尺 0.10</option>
+            </select>
+          </div>
+        </div>
+        <div class="field" id="didBootField" style="display:none">
+          <label>Bootstrap / 置换次数</label>
+          <select class="sel" id="didBoot">
+            <option value="200" selected>200 次</option>
+            <option value="500">500 次</option>
+            <option value="1000">1000 次</option>
+          </select>
+        </div>
+        <button class="btn primary block" id="btnRunDID" style="margin-bottom:8px">运行 DID 分析</button>
+        <div class="note" id="didHint">两期设定直接估计「处理组 × 政策后」的交互项；多期设定可进一步做事件研究与交错稳健估计。</div>
+      </aside>
+    </section>
+
+    <!-- ============ 06 机制检验 ============ -->
+    <section class="page" id="p-mech">
+      <div class="main">
+        <div class="pg-head">
+          <div>
+            <div class="crumb">Mechanism · 06</div>
+            <h1>机制检验</h1>
+            <p>调节效应（交互项、简单斜率、Bootstrap 区间）与中介效应（逐步法、Sobel 检验、Bootstrap 间接效应）。</p>
+          </div>
+        </div>
+        <div class="seg" id="mechSeg" style="margin-bottom:16px">
+          <button data-mech="mod" class="on">调节效应</button>
+          <button data-mech="med">中介效应</button>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-h"><h3 id="mechTitle">调节效应</h3><span class="meta" id="mechMeta">尚未运行</span></div>
+          <div class="card-b flush" id="mechResult">
+            <div class="note" style="padding:16px 18px">在右侧选择因变量、核心解释变量与调节／中介变量，设定固定效应后点击「运行机制检验」。</div>
+          </div>
+        </div>
+      </div>
+      <aside class="params">
+        <div class="params-title">变量与设定<span>SETUP</span></div>
+        <div class="field">
+          <label>因变量</label>
+          <select class="sel" id="meY"><option value="">请选择</option></select>
+        </div>
+        <div class="field">
+          <label>核心解释变量</label>
+          <select class="sel" id="meX"><option value="">请选择</option></select>
+        </div>
+        <div class="field" id="meModField">
+          <label>调节变量 M</label>
+          <select class="sel" id="meMod"><option value="">请选择</option></select>
+        </div>
+        <div class="field" id="meMedField" style="display:none">
+          <label>中介变量 M</label>
+          <select class="sel" id="meMed"><option value="">请选择</option></select>
+        </div>
+        <div class="field">
+          <label>控制变量</label>
+          <div class="picker" id="meC"></div>
+        </div>
+        <div class="field">
+          <label>固定效应</label>
+          <div class="seg" id="meFeSeg">
+            <button data-fe="none" class="on">无</button>
+            <button data-fe="entity">个体</button>
+            <button data-fe="twoway">个体＋时间</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>标准误</label>
+          <div class="seg" id="meSeSeg">
+            <button data-se="ols" class="on">普通</button>
+            <button data-se="hc1">稳健</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Bootstrap 次数</label>
+          <select class="sel" id="meBoot">
+            <option value="0">不做 Bootstrap</option>
+            <option value="100">100 次</option>
+            <option value="200" selected>200 次</option>
+            <option value="500">500 次</option>
+          </select>
+        </div>
+        <button class="btn primary block" id="btnRunMech" style="margin-bottom:8px">运行机制检验</button>
+        <div class="note">调节效应中交互项变量自动中心化（乘以均值±1 个标准差的简单斜率）；中介效应的间接效应用偏差校正的百分位 Bootstrap 区间判读。</div>
+      </aside>
+    </section>
+
+    <!-- ============ 07 空间计量 ============ -->
+    <section class="page" id="p-spatial">
+      <div class="main">
+        <div class="pg-head">
+          <div>
+            <div class="crumb">Spatial · 07</div>
+            <h1>空间计量</h1>
+            <p>用经纬度构建权重矩阵，检验空间自相关，估计 SAR / SEM / SDM / SLX，并分解直接、间接与总效应。</p>
+          </div>
+        </div>
+        <div class="grid-4" id="spWStats"></div>
+        <div class="card">
+          <div class="card-h"><h3>空间权重矩阵</h3><span class="meta" id="spWMeta">尚未构建</span></div>
+          <div class="card-b" id="spWInfo">
+            <div class="note">在右侧选择纬度、经度变量与矩阵类型，点击「构建权重矩阵」。</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>全局与局部空间自相关</h3><span class="meta">MORAN'S I</span></div>
+          <div class="card-b" id="moranStats"><div class="note">构建矩阵后自动计算因变量的 Moran's I。</div></div>
+          <div class="card-b flush" id="lisaWrap" style="border-top:1px solid var(--rule-2)"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>空间回归结果</h3><span class="meta" id="spModelMeta">—</span></div>
+          <div class="card-b" id="spResult">
+            <div class="empty" style="border:none;background:transparent">
+              <h4>等待估计</h4>
+              <p>选择空间模型与变量后点击「运行空间回归」。面板数据会自动加入个体固定效应（期内邻接）。</p>
+            </div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-h"><h3>空间依赖性检验</h3><span class="meta">LM</span></div>
+            <div class="card-b flush" id="lmWrap"><div class="note" style="padding:14px 18px">运行后显示 LM-lag / LM-error 及其稳健形式。</div></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h3>模型比较与残差诊断</h3><span class="meta">LR &amp; MORAN</span></div>
+            <div class="card-b" id="spDiag"><div class="note">运行空间回归后显示 SDM 与 SAR/SEM 的 LR 检验，以及残差 Moran's I。</div></div>
+          </div>
+        </div>
+      </div>
+      <aside class="params">
+        <div class="params-title">空间设定<span>SPATIAL</span></div>
+        <div class="field">
+          <label>因变量</label>
+          <select class="sel" id="spY"><option value="">请选择</option></select>
+        </div>
+        <div class="field">
+          <label>核心解释变量</label>
+          <div class="picker" id="spX"></div>
+        </div>
+        <div class="field">
+          <label>控制变量</label>
+          <div class="picker" id="spC"></div>
+        </div>
+        <div class="field">
+          <label>纬度变量</label>
+          <select class="sel" id="spLat"><option value="">请选择</option></select>
+        </div>
+        <div class="field">
+          <label>经度变量</label>
+          <select class="sel" id="spLon"><option value="">请选择</option></select>
+        </div>
+        <div class="field">
+          <label>权重矩阵</label>
+          <select class="sel" id="spWType">
+            <option value="inverse">反距离（1/d）</option>
+            <option value="inverse2">反距离平方（1/d²）</option>
+            <option value="knn">K 近邻</option>
+            <option value="band">距离阈值</option>
+          </select>
+        </div>
+        <div class="field" id="spKField">
+          <label>近邻个数 K</label>
+          <input class="inp" id="spK" type="number" value="5" min="1" max="30">
+        </div>
+        <div class="field" id="spBandField" style="display:none">
+          <label>距离阈值（公里）</label>
+          <input class="inp" id="spBand" type="number" value="300" min="1">
+        </div>
+        <div class="field">
+          <label class="check"><input type="checkbox" id="spRowStd" checked>行标准化（推荐）</label>
+        </div>
+        <button class="btn block" id="btnBuildW" style="margin-bottom:12px">构建权重矩阵</button>
+        <div class="field">
+          <label>空间模型</label>
+          <select class="sel" id="spModel">
+            <option value="sar">SAR（空间滞后）</option>
+            <option value="sem">SEM（空间误差）</option>
+            <option value="sdm">SDM（空间杜宾）</option>
+            <option value="slx">SLX（自变量滞后）</option>
+          </select>
+        </div>
+        <div class="field" id="spFeField">
+          <label>固定效应</label>
+          <div class="seg" id="spFeSeg">
+            <button data-spfe="entity" class="on">个体</button>
+            <button data-spfe="none">无</button>
+          </div>
+        </div>
+        <button class="btn primary block" id="btnRunSp">运行空间回归</button>
+        <div class="note">Moran's I 与 LM 检验使用当期邻接关系；面板数据按个体做组内变换后再估计。</div>
+      </aside>
+    </section>
+
+    <!-- ============ 08 诊断检验 ============ -->
     <section class="page" id="p-diag">
       <div class="main">
         <div class="pg-head">
           <div>
-            <div class="crumb">Diagnostics · 05</div>
+            <div class="crumb">Diagnostics · 08</div>
             <h1>诊断检验</h1>
             <p>多重共线性、异方差、正态性与残差结构，用来判断基准模型是否可靠。</p>
           </div>
@@ -489,6 +830,39 @@
           </div>
         </div>
         <div class="grid-3" id="testGrid"></div>
+        <div class="card" style="margin-top:18px">
+          <div class="card-h"><h3>扩展检验</h3><span class="meta" id="extTestMeta">面板与内生性</span></div>
+          <div class="card-b flush" id="extTestWrap">
+            <div class="note" style="padding:16px 18px">运行回归后自动给出 Hausman、RESET、DWH、序列相关、截面相关与面板单位根检验。</div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:18px">
+          <div class="card-h"><h3>稳健性检验</h3><span class="meta" id="robustMeta">自动变体对比</span>
+            <button class="btn sm primary" id="btnRobust" style="margin-left:auto">运行稳健性检验</button>
+          </div>
+          <div class="card-b flush" id="robustWrap">
+            <div class="note" style="padding:16px 18px">针对当前模型自动跑：缩尾 1%、剔除影响点、核心变量滞后一期、加入／剔除控制变量、替换标准误、剔除首尾年份、更换聚类层级，并给出 Bootstrap 标准误与安慰剂检验。支持 OLS 与固定效应模型。</div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:18px">
+          <div class="card-h"><h3>Bootstrap 检验</h3><span class="meta" id="bootMeta">系数分布与置信区间</span>
+            <div style="display:flex;gap:8px;margin-left:auto;align-items:center">
+              <select class="sel" id="bootB" style="width:110px">
+                <option value="200">200 次</option>
+                <option value="500" selected>500 次</option>
+                <option value="1000">1000 次</option>
+              </select>
+              <select class="sel" id="bootUnit" style="width:130px">
+                <option value="auto">按个体／聚类</option>
+                <option value="row">按观测行</option>
+              </select>
+              <button class="btn sm primary" id="btnBoot">运行 Bootstrap</button>
+            </div>
+          </div>
+          <div class="card-b flush" id="bootWrap">
+            <div class="note" style="padding:16px 18px">对当前模型重抽样重估，给出每个系数的 Bootstrap 标准误、百分位 95% 置信区间与经验 p 值，并画出核心解释变量的系数分布。支持 OLS 与固定效应模型。</div>
+          </div>
+        </div>
         <div class="card" style="margin-top:18px">
           <div class="card-h"><h3>方差膨胀因子（VIF）</h3><span class="meta">共线性诊断</span></div>
           <div class="card-b flush" id="vifWrap">
@@ -527,12 +901,12 @@
       </aside>
     </section>
 
-    <!-- ============ 06 结果与导出 ============ -->
+    <!-- ============ 09 结果与导出 ============ -->
     <section class="page" id="p-export">
       <div class="main">
         <div class="pg-head">
           <div>
-            <div class="crumb">Export · 06</div>
+            <div class="crumb">Export · 09</div>
             <h1>结果与导出</h1>
             <p>把多个模型拼成一张规范的三线表，导出到 Word、LaTeX 或 CSV。</p>
           </div>
@@ -640,9 +1014,14 @@ git push -u origin main</pre>
         <div class="card">
           <div class="card-h"><h3>已实现的方法范围</h3><span class="meta">SCOPE</span></div>
           <div class="card-b note">
-            <b>估计：</b>OLS、HC1/HC3 稳健标准误、一维聚类标准误、个体固定效应、双向固定效应、两阶段最小二乘（含第一阶段 F 值）。<br>
-            <b>检验：</b>VIF、Breusch-Pagan、Jarque-Bera、相关系数显著性。<br>
-            <b>未包含：</b>动态面板 GMM、空间计量（SDM/SAR）、分位数回归、Probit/Logit、多重插补。这些方法需要更重的数值计算，当前版本用浏览器端实现会牺牲可靠性，故未纳入。
+            <b>估计：</b>OLS、HC1/HC3 稳健标准误、一维聚类标准误、个体固定效应、双向固定效应、两阶段最小二乘（第一阶段 F 值 + Sargan 过度识别检验）、随机效应（Swamy-Arora）、一阶差分、动态面板差分 GMM（Arellano-Bond 一步，含 Hansen J）、Logit/Probit（含平均边际效应）、Poisson、分位数回归。<br>
+            <b>检验：</b>VIF、Breusch-Pagan、Jarque-Bera、RESET、Hausman（FE vs RE）、DWH 内生性、Pesaran CD 截面相关、Wooldridge 序列相关、Fisher-ADF 面板单位根、相关系数显著性、Bootstrap 系数检验（200/500/1000 次，按观测行或按个体／聚类整群重抽样，给出 Bootstrap 标准误、百分位 95% 置信区间与经验 p 值）。<br>
+            <b>稳健性：</b>缩尾 1%、剔除影响点、核心变量滞后一期、去控制变量、更换标准误与聚类层级、剔除首尾年份的一键变体对比，附系数森林图、Bootstrap 标准误（B=200）与安慰剂检验（250 次随机置换）。<br>
+            <b>机制：</b>调节效应（交互项中心化、均值 ±1 个标准差的简单斜率、交互项 Bootstrap 区间）与中介效应（逐步法、Sobel 检验、Bootstrap 间接效应区间、中介占比、部分／完全中介判读）。<br>
+            <b>政策评估（DID）：</b>两期 2×2（含四格均值表）、多期／交错处理（首次处理年份）、连续强度 DID；事件研究（含端点合并与事件研究图）；平行趋势检验专页（前置系数联合检验、政策前线性趋势差异检验、多期 Sun–Abraham 前置联合检验，并给出通过／未通过判读）；Callaway–Sant'Anna 分组-时期 ATT（整群 Bootstrap 区间、事件时间／分组聚合、前置平均检验）与 Sun–Abraham 交互加权；PSM-DID（Logit 倾向得分、最近邻卡尺匹配、标准化偏差平衡表、匹配样本 DID）；三重差分 DDD；安慰剂检验（随机重排处理分配，经验 p 值）。<br>
+            <b>空间：</b>反距离／反距离平方／K 近邻／距离阈值四类权重矩阵（可行标准化，面板按期内邻接展开）、Moran's I 与局部 LISA（含置换检验）、Anselin 四个 LM 检验、SLX／SAR／SEM／SDM（剖面似然估计）、直接—间接—总效应分解、LR 模型比较、残差 Moran 检验。<br>
+            <b>导出：</b>三线表预览，一键导出 Word（.doc）、LaTeX、CSV 与当前数据；每个模型同时给出等价的 Stata 命令，便于复核。<br>
+            <b>未包含：</b>系统 GMM、空间 Probit、空间动态面板、多水平模型、多重插补、Goodman-Bacon 分解与合成控制法——这些方法在纯浏览器端实现的数值可靠性不足或超出当前范围，故未纳入。
           </div>
         </div>
       </div>
@@ -667,6 +1046,11 @@ git push -u origin main</pre>
 <div class="toast" id="toast"></div>
 <script src="./vendor/xlsx.full.min.js"></script>
 <script src="./assets/stats.js"></script>
+<script src="./assets/econ.js"></script>
+<script src="./assets/spatial.js"></script>
+<script src="./assets/robust.js"></script>
+<script src="./assets/mechanism.js"></script>
+<script src="./assets/did.js"></script>
 <script src="./assets/app.js"></script>
 </body>
 </html>

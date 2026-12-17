@@ -321,15 +321,25 @@
       ['陕西省', '西安市', '咸阳市'], ['甘肃省', '兰州市', '天水市'], ['青海省', '西宁市', '格尔木市'],
       ['宁夏回族自治区', '银川市', '石嘴山市']
     ];
-    var header = ['province', 'city', 'year', 'lnGTFP', 'DEI', 'lnpgdp', 'ind', 'rd', 'fdi', 'gov', 'urban', 'edu', 'region'];
+    var coords = [
+      [38.04, 114.51], [37.87, 112.55], [40.84, 111.75], [41.80, 123.43], [43.82, 125.32],
+      [45.80, 126.53], [32.06, 118.80], [30.27, 120.15], [31.86, 117.28], [26.07, 119.30],
+      [28.68, 115.89], [36.65, 117.12], [34.76, 113.65], [30.59, 114.31], [28.23, 112.94],
+      [23.13, 113.26], [22.82, 108.32], [20.04, 110.32], [30.57, 104.07], [26.65, 106.63],
+      [25.04, 102.72], [34.34, 108.94], [36.06, 103.83], [36.62, 101.78], [38.47, 106.27]
+    ];
+    var header = ['province', 'city', 'year', 'lnGTFP', 'DEI', 'lnpgdp', 'ind', 'rd', 'fdi', 'gov', 'urban', 'edu', 'region', 'lat', 'lon'];
     var rows = [header];
     var years = [2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020];
     pairs.forEach(function (p, pi) {
       var prov = p[0];
       var region = pi < 10 ? '东部' : pi < 18 ? '中部' : '西部';
       var provFE = randn() * 0.8;
-      p.slice(1).forEach(function (city) {
+      p.slice(1).forEach(function (city, ci) {
         var cityFE = randn() * 0.6;
+        var base = coords[pi];
+        var clat = Math.round((base[0] + (ci ? 0.78 : 0) + (rnd() - 0.5) * 0.3) * 1000) / 1000;
+        var clon = Math.round((base[1] + (ci ? 0.72 : 0) + (rnd() - 0.5) * 0.3) * 1000) / 1000;
         years.forEach(function (yr, ti) {
           var dei = 38 + 2.7 * ti + 4.2 * randn() + provFE * 2.2 + cityFE * 1.6;
           var lnpgdp = 9.8 + 0.17 * ti + 0.034 * dei + 0.22 * randn();
@@ -349,7 +359,7 @@
             prov, city, yr, Math.round(lngtfp * 1000) / 1000, Math.round(dei * 100) / 100,
             Math.round(lnpgdp * 1000) / 1000, Math.round(ind * 100) / 100, rd,
             Math.round(fdi * 100) / 100, gov, Math.round(urban * 100) / 100,
-            Math.round(edu * 100) / 100, region
+            Math.round(edu * 100) / 100, region, clat, clon
           ]);
         });
       });
@@ -641,6 +651,9 @@
     renderExportPreview();
     renderDiagModelSelect();
     if (S.current) renderDiag(S.current);
+    refreshSpatialSelects();
+    refreshMechSelects();
+    refreshDIDSelects();
   }
 
   /* ================= 清洗操作 ================= */
@@ -784,7 +797,7 @@
     var type = $('#tfType').value;
     var c = colByName(name);
     if (!c || c.type !== 'num') return toast('只能对数值变量做变换', true);
-    var defName = { ln: 'ln_' + name, ln1p: 'ln1p_' + name, z: 'z_' + name, center: 'c_' + name, square: 'sq_' + name }[type];
+    var defName = { ln: 'ln_' + name, ln1p: 'ln1p_' + name, z: 'z_' + name, center: 'c_' + name, square: 'sq_' + name, binary: 'd_' + name }[type];
     var newName = $('#tfName').value.trim() || defName;
     if (colByName(newName)) return toast('变量名已存在：' + newName, true);
     snapshot();
@@ -796,6 +809,7 @@
       if (type === 'ln1p') return v > -1 ? Math.log(1 + v) : NaN;
       if (type === 'z') return s > 0 ? (v - m) / s : NaN;
       if (type === 'center') return v - m;
+      if (type === 'binary') return v > m ? 1 : 0;
       return v * v;
     });
     S.data.cols.push({ name: newName, type: 'num', values: vals });
@@ -1008,8 +1022,30 @@
     var c = colByName(name);
     return idx.map(function (i) { return c.values[i]; });
   }
+  function estTitle(m) {
+    var t = m.res.type;
+    if (t === 'ols' || t === 'fe') return m.feMode === 'none' ? 'OLS' : (m.feMode === 'entity' ? '个体固定效应' : '双向固定效应');
+    if (t === 'iv') return 'IV-2SLS';
+    if (t === 're') return '随机效应 RE';
+    if (t === 'fd') return '一阶差分 FD';
+    if (t === 'abgmm') return '差分 GMM';
+    if (t === 'logit') return 'Logit';
+    if (t === 'probit') return 'Probit';
+    if (t === 'poisson') return 'Poisson';
+    if (t === 'qreg') return '分位数回归 τ=' + (m.res.tau || 0.5);
+    if (t === 'sar' || t === 'sem' || t === 'sdm' || t === 'slx') return t.toUpperCase();
+    return t;
+  }
   function specString(m) {
-    if (m.res.type === 'iv') return 'IV-2SLS';
+    var t = m.res.type;
+    if (t === 'iv') return 'IV-2SLS';
+    if (t === 're' || t === 'fd' || t === 'abgmm') return '面板 · ' + (t === 'abgmm' ? '差分 GMM' : t.toUpperCase());
+    if (t === 'sar' || t === 'sem' || t === 'sdm' || t === 'slx') {
+      return t.toUpperCase() + ' 空间模型' + (m.feMode === 'entity' ? ' · 个体 FE' : '');
+    }
+    if (t === 'logit' || t === 'probit' || t === 'poisson' || t === 'qreg') {
+      return (t === 'qreg' ? '分位数回归' : t.toUpperCase()) + ' · ' + (m.se === 'ols' ? '普通 SE' : '稳健 SE');
+    }
     var parts = [];
     parts.push(m.se === 'ols' ? '普通 SE' : m.se === 'hc1' ? '稳健 SE' : '聚类 SE');
     if (m.feMode === 'entity') parts.push('个体 FE');
@@ -1030,7 +1066,7 @@
     if (se === 'cluster' && !cluster) return toast('请选择聚类变量', true);
 
     try {
-      var res, regressors;
+      var res, regressors, sampleIdx = null;
       if (est === 'iv') {
         var endog = ivEndog.get(), inst = ivInst.get();
         if (!endog.length) return toast('请选择内生解释变量', true);
@@ -1054,6 +1090,58 @@
         };
         res = MLStats.ivreg(specI);
         regressors = cs.concat(endog);
+        sampleIdx = idxI;
+      } else if (est === 're' || est === 'fd' || est === 'abgmm') {
+        if (!xs.length) return toast('请选择核心解释变量', true);
+        if (!feEntity) return toast('请选择个体变量（面板设定）', true);
+        if (est !== 're' && !feTime) return toast('请选择时间变量（面板设定）', true);
+        regressors = xs.concat(cs);
+        var needP = [y].concat(regressors, [feEntity], est === 're' ? [] : [feTime],
+          se === 'cluster' ? [cluster] : []);
+        var idxP = completeIdx(needP);
+        if (idxP.length < 30) return toast('有效样本不足 30（N=' + idxP.length + '）', true);
+        var specP = {
+          y: pick(y, idxP),
+          yname: y,
+          xcols: regressors.map(function (v) { return pick(v, idxP); }),
+          xnames: regressors,
+          fe: [{ name: feEntity, groups: pick(feEntity, idxP).map(String) }],
+          time: est === 're' ? null : pick(feTime, idxP).map(Number),
+          se: se,
+          cluster: se === 'cluster' ? pick(cluster, idxP) : null,
+          clusterName: se === 'cluster' ? cluster : null
+        };
+        res = est === 're' ? MLEcon.re(specP) : est === 'fd' ? MLEcon.fd(specP) : MLEcon.abgmm(specP);
+        sampleIdx = idxP;
+      } else if (est === 'logit' || est === 'probit' || est === 'poisson' || est === 'qreg') {
+        if (!xs.length) return toast('请选择核心解释变量', true);
+        regressors = xs.concat(cs);
+        var needD = [y].concat(regressors, se === 'cluster' ? [cluster] : []);
+        var idxD = completeIdx(needD);
+        if (idxD.length < 30) return toast('有效样本不足 30（N=' + idxD.length + '）', true);
+        var yv = pick(y, idxD);
+        if (est === 'logit' || est === 'probit') {
+          for (var bv = 0; bv < yv.length; bv++) {
+            if (yv[bv] !== 0 && yv[bv] !== 1) return toast(est.toUpperCase() + ' 要求因变量为 0/1 二值变量', true);
+          }
+        }
+        if (est === 'poisson') {
+          for (var pv = 0; pv < yv.length; pv++) {
+            if (yv[pv] < 0 || yv[pv] !== Math.floor(yv[pv])) return toast('Poisson 要求因变量为非负整数', true);
+          }
+        }
+        var specD = {
+          y: yv,
+          xcols: regressors.map(function (v) { return pick(v, idxD); }),
+          xnames: regressors,
+          se: se,
+          cluster: se === 'cluster' ? pick(cluster, idxD) : null,
+          clusterName: se === 'cluster' ? cluster : null,
+          tau: parseFloat($('#qTau').value) || 0.5
+        };
+        res = est === 'logit' ? MLEcon.logit(specD) : est === 'probit' ? MLEcon.probit(specD) :
+          est === 'poisson' ? MLEcon.poisson(specD) : MLEcon.qreg(specD);
+        sampleIdx = idxD;
       } else {
         if (!xs.length) return toast('请选择核心解释变量', true);
         regressors = xs.concat(cs);
@@ -1075,20 +1163,22 @@
           cluster: se === 'cluster' ? pick(cluster, idx) : null,
           clusterName: se === 'cluster' ? cluster : null
         });
+        sampleIdx = idx;
       }
 
       var nm = $('#modelName').value.trim() || ('模型 ' + (S.models.length + 1));
       var model = {
         id: 'm' + (++S.seq), name: nm, res: res, est: est, y: y, xs: xs, cs: cs,
         endog: est === 'iv' ? ivEndog.get() : [], inst: est === 'iv' ? ivInst.get() : [],
-        feMode: feMode, feEntity: feEntity, feTime: feTime, se: se, cluster: cluster,
-        saved: false, created: new Date()
+        feMode: (est === 're' || est === 'fd' || est === 'abgmm') ? 'none' : feMode,
+        feEntity: feEntity, feTime: feTime, se: est === 'qreg' ? 'ols' : se, cluster: cluster,
+        idx: sampleIdx, saved: false, created: new Date()
       };
       S.current = model;
       renderResult(model);
       renderDiagModelSelect();
       renderDiag(model);
-      toast('估计完成：N=' + res.n + '，' + (res.type === 'iv' ? '2SLS' : (feMode === 'none' ? 'OLS' : '固定效应')));
+      toast('估计完成：N=' + res.n + '，' + estTitle(model));
     } catch (e) {
       toast(e.message || '估计失败', true);
     }
@@ -1098,29 +1188,41 @@
   }
   function renderResult(m) {
     var r = m.res;
+    var t = r.type;
+    var isZ = t === 'logit' || t === 'probit' || t === 'poisson' || t === 'qreg' || t === 'abgmm';
     var seLabel = m.se === 'ols' ? '普通标准误' : m.se === 'hc1' ? '异方差稳健标准误（HC1）' :
       m.se === 'hc3' ? '异方差稳健标准误（HC3）' : '聚类稳健标准误（' + m.cluster + '）';
-    var feLabel = r.type === 'iv' ? '无' : (m.feMode === 'none' ? '无' :
-      (m.feMode === 'entity' ? '个体固定效应（' + m.feEntity + '）' : '个体＋时间固定效应（' + m.feEntity + '，' + m.feTime + '）'));
+    var feLabel = t === 'iv' ? '无' : (t === 'logit' || t === 'probit' || t === 'poisson' || t === 'qreg') ? '混合截面' :
+      (t === 're' ? '随机效应（' + m.feEntity + '）' : t === 'fd' ? '一阶差分（' + m.feEntity + '）' :
+        t === 'abgmm' ? '差分 GMM（' + m.feEntity + '）' :
+          (m.feMode === 'none' ? '无' :
+            (m.feMode === 'entity' ? '个体固定效应（' + m.feEntity + '）' : '个体＋时间固定效应（' + m.feEntity + '，' + m.feTime + '）')));
     var html = '<div class="card-b">' +
       '<div class="result-head"><div class="result-title"><h3>' + esc(m.name) + '</h3>' +
-      '<span class="mono">' + (r.type === 'iv' ? 'IV-2SLS' : (m.feMode === 'none' ? 'OLS' : '固定效应')) + '</span></div>' +
+      '<span class="mono">' + estTitle(m) + '</span></div>' +
       '<div style="display:flex;gap:8px"><button class="btn sm" id="btnSaveModel">保存模型</button>' +
       '<button class="btn sm" id="btnCopyReg">复制结果</button></div></div>' +
       '<div class="model-meta"><span class="tag solid">因变量 ' + esc(m.y) + '</span>' +
       '<span class="tag">' + seLabel + '</span>' +
       '<span class="tag">' + feLabel + '</span>' +
       '<span class="tag">N = ' + r.n + '</span>' +
-      (r.type === 'iv' ? (function () {
+      (t === 'iv' ? (function () {
         var f = Math.min.apply(null, r.firstF);
         return '<span class="tag ' + (f < 10 ? 'warn' : 'ok') + '">第一阶段 F = ' + fmt(f, 2) +
           (f < 10 ? '（弱工具变量）' : '') + '</span>';
       })() : '') +
+      (t === 'iv' && r.sarganDf > 0 ? '<span class="tag ' + (r.sarganP < 0.1 ? 'warn' : 'ok') +
+        '">Sargan = ' + fmt(r.sargan, 2) + '（df=' + r.sarganDf + '，p=' + fmt(r.sarganP, 3) + '）</span>' : '') +
+      (t === 'abgmm' ? (r.hansenDf > 0 ?
+        '<span class="tag ' + (r.hansenP < 0.1 ? 'warn' : 'ok') + '">Hansen J = ' +
+        fmt(r.hansenJ, 2) + '（df=' + r.hansenDf + '，p=' + fmt(r.hansenP, 3) + '）</span>' :
+        '<span class="tag">恰好识别（无过度识别检验）</span>') : '') +
+      (t === 're' ? '<span class="tag">σu=' + fmt(r.sigma_u, 3) + ' / σε=' + fmt(r.sigma_e, 3) + '</span>' : '') +
       '<span class="tag">样本 ' + (r.design && r.design.length ? r.design.length : r.n) + '</span></div>' +
       '</div>' +
       '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
       '<table class="tbl"><thead><tr><th>变量</th><th class="num">系数</th><th class="num">标准误</th>' +
-      '<th class="num">t 值</th><th class="num">p 值</th><th class="num">95% 置信区间</th></tr></thead><tbody>';
+      '<th class="num">' + (isZ ? 'z 值' : 't 值') + '</th><th class="num">p 值</th><th class="num">95% 置信区间</th></tr></thead><tbody>';
     r.coefs.forEach(function (c) {
       html += '<tr><td class="name">' + esc(c.name) + '</td>' +
         '<td class="num"><b>' + fmt(c.b, 4) + '</b>' + starsText(c) + '</td>' +
@@ -1131,13 +1233,24 @@
     });
     html += '</tbody></table></div>' +
       '<div class="stat-strip"><div><div class="lab">观测数</div><div class="val">' + r.n + '</div></div>' +
-      '<div><div class="lab">' + (m.feMode === 'none' ? 'R²' : '组内 R²') + '</div><div class="val">' + fmt(r.r2, 4) + '</div></div>' +
-      '<div><div class="lab">调整 R²</div><div class="val">' + fmt(r.r2adj, 4) + '</div></div>' +
-      '<div><div class="lab">残差标准差</div><div class="val">' + fmt(r.sigma, 4) + '</div></div>' +
+      '<div><div class="lab">' + ((t === 'logit' || t === 'probit' || t === 'poisson') ? 'Pseudo R²' :
+        (m.feMode === 'none' || t === 'fd' || t === 're' || t === 'qreg' || t === 'abgmm' ? 'R²' : '组内 R²')) +
+      '</div><div class="val">' + fmt(r.r2, 4) + '</div></div>' +
+      '<div><div class="lab">' + ((t === 'logit' || t === 'probit' || t === 'poisson') ? '对数似然' : '调整 R²') +
+      '</div><div class="val">' + ((t === 'logit' || t === 'probit' || t === 'poisson') ? fmt(r.loglik, 1) : fmt(r.r2adj, 4)) + '</div></div>' +
+      '<div><div class="lab">' + ((t === 'logit' || t === 'probit' || t === 'poisson') ? 'AIC' : '残差标准差') +
+      '</div><div class="val">' + ((t === 'logit' || t === 'probit' || t === 'poisson') ? fmt(r.aic, 1) : fmt(r.sigma, 4)) + '</div></div>' +
       '<div><div class="lab">' + (m.se === 'cluster' ? '聚类数' : '参数个数') + '</div><div class="val">' +
       (m.se === 'cluster' ? clusterCount(m) : r.k) + '</div></div></div>' +
       '<div class="card-b" style="border-top:1px solid var(--rule-2)"><div class="chart-box" style="padding:0">' +
       coefChart(r) + '</div></div>' +
+      (r.ame && r.ame.length ? '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+        '<div style="padding:12px 16px 4px"><b style="font-size:12.5px">平均边际效应（AME）</b>' +
+        '<span class="meta" style="margin-left:8px">dy/dx，对应 Stata 的 margins, dydx(*)</span></div>' +
+        '<table class="tbl"><thead><tr><th>变量</th><th class="num">dy/dx</th></tr></thead><tbody>' +
+        r.ame.map(function (a) {
+          return '<tr><td class="name">' + esc(a.name) + '</td><td class="num">' + fmt(a.dy, 4) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '') +
       '<div class="card-b" style="border-top:1px solid var(--rule-2);background:var(--wash-2)">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
       '<b style="font-size:12.5px">Stata 等价命令</b><span class="meta" style="font-family:var(--mono);font-size:10.5px;color:var(--muted)">CODE</span></div>' +
@@ -1167,16 +1280,40 @@
     var y = m.y, xs = m.xs || [], cs = m.cs || [];
     var vce = m.se === 'cluster' ? 'vce(cluster ' + m.cluster + ')' : m.se === 'ols' ? '' : 'vce(robust)';
     var lines = ['* 计量工坊 MetriLab 自动生成'];
+    var rhs = xs.concat(cs).join(' ');
     if (m.est === 'iv') {
       var en = m.endog.join(' ');
       var iv = m.inst.join(' ');
       lines.push('ivregress 2sls ' + y + ' ' + cs.join(' ') + ' (' + en + ' = ' + iv + ')' + (vce ? ', ' + vce : ''));
       lines.push('estat firststage');
+      lines.push('estat overid');
+    } else if (m.est === 're') {
+      lines.push('xtset ' + m.feEntity + (m.feTime ? ' ' + m.feTime : ''));
+      lines.push('xtreg ' + y + ' ' + rhs + ', re' + (vce ? ' ' + vce : ''));
+      lines.push('estat theta');
+    } else if (m.est === 'fd') {
+      lines.push('xtset ' + m.feEntity + ' ' + m.feTime);
+      lines.push('reg D.' + y + ' ' + xs.concat(cs).map(function (v) { return 'D.' + v; }).join(' ') +
+        ', noconstant' + (vce ? ' ' + vce : ''));
+    } else if (m.est === 'abgmm') {
+      lines.push('xtset ' + m.feEntity + ' ' + m.feTime);
+      lines.push('xtabond2 ' + y + ' L.' + y + ' ' + rhs + ', gmm(L.' + y + ') iv(' + rhs + ') noleveleq robust');
+      lines.push('estat abond');
+    } else if (m.est === 'logit' || m.est === 'probit') {
+      lines.push(m.est + ' ' + y + ' ' + rhs + (vce ? ', ' + vce : ''));
+      lines.push('margins, dydx(*)');
+      lines.push('estat classification');
+    } else if (m.est === 'poisson') {
+      lines.push('poisson ' + y + ' ' + rhs + (vce ? ', ' + vce : ''));
+      lines.push('estat gof');
+    } else if (m.est === 'qreg') {
+      lines.push('qreg ' + y + ' ' + rhs + ', quantile(' + (m.res.tau || 0.5) + ')');
+      lines.push('estat summarize');
     } else if (m.feMode === 'none') {
-      lines.push('reg ' + y + ' ' + xs.concat(cs).join(' ') + (vce ? ', ' + vce : ''));
+      lines.push('reg ' + y + ' ' + rhs + (vce ? ', ' + vce : ''));
     } else {
       var absorb = m.feMode === 'entity' ? m.feEntity : (m.feEntity + ' ' + m.feTime);
-      lines.push('reghdfe ' + y + ' ' + xs.concat(cs).join(' ') + ', absorb(' + absorb + ')' + (vce ? ' ' + vce : ''));
+      lines.push('reghdfe ' + y + ' ' + rhs + ', absorb(' + absorb + ')' + (vce ? ' ' + vce : ''));
     }
     if (m.se === 'hc3') lines[lines.length - 1] = lines[lines.length - 1].replace('vce(robust)', 'vce(robust)');
     return lines.join('\n');
@@ -1233,14 +1370,780 @@
     return null;
   }
 
+  /* ================= 机制检验 ================= */
+  var meC = null, mechMode = 'mod', meFe = 'none', meSe = 'ols';
+
+  function refreshMechSelects() {
+    fillSelect('#meY', null, true);
+    fillSelect('#meX', null, true);
+    fillSelect('#meMod', null, true);
+    fillSelect('#meMed', null, true);
+    if (!S.data) return;
+    var nums = S.data.cols.filter(function (c) { return c.type === 'num'; }).map(function (c) { return c.name; });
+    function prefer(cur, keys, fallback) {
+      if (cur) return cur;
+      for (var i = 0; i < keys.length; i++) if (nums.indexOf(keys[i]) >= 0) return keys[i];
+      return fallback || '';
+    }
+    $('#meY').value = prefer($('#meY').value, ['lnGTFP'], nums[0] || '');
+    $('#meX').value = prefer($('#meX').value, ['DEI'], nums[1] || '');
+    $('#meMod').value = prefer($('#meMod').value, ['urban', 'gov', 'rd', 'ind', 'lnpgdp'], '');
+    $('#meMed').value = prefer($('#meMed').value, ['rd', 'ind', 'urban', 'gov', 'lnpgdp'], '');
+    if (meC) { meC.prune(); meC.render(); }
+  }
+
+  function mechSample() {
+    if (!S.data) { toast('请先导入数据', true); return null; }
+    var y = $('#meY').value, x = $('#meX').value;
+    var m = mechMode === 'mod' ? $('#meMod').value : $('#meMed').value;
+    var cs = meC ? meC.get().filter(function (v) { return v !== x && v !== m; }) : [];
+    if (!y || !x) { toast('请选择因变量与核心解释变量', true); return null; }
+    if (!m) { toast(mechMode === 'mod' ? '请选择调节变量' : '请选择中介变量', true); return null; }
+    if (m === x) { toast('调节／中介变量不能与核心解释变量相同', true); return null; }
+    if (y === m) { toast('中介变量不能与因变量相同', true); return null; }
+    var need = [y, x, m].concat(cs);
+    var entV = $('#feEntity').value, timeV = $('#feTime').value;
+    if (meFe !== 'none') {
+      if (!entV) { toast('请先在回归页选择个体变量，或改为无固定效应', true); return null; }
+      need.push(entV);
+      if (meFe === 'twoway') {
+        if (!timeV) { toast('双向固定效应需要时间变量', true); return null; }
+        need.push(timeV);
+      }
+    }
+    var idx = completeIdx(need);
+    if (idx.length < 20) { toast('有效样本不足（N=' + idx.length + '）', true); return null; }
+    return { y: y, x: x, m: m, cs: cs, idx: idx, entV: entV, timeV: timeV };
+  }
+
+  function runMech() {
+    var s = mechSample();
+    if (!s) return;
+    if (typeof MLEffect === 'undefined') return toast('机制检验组件未加载', true);
+    var yv = pick(s.y, s.idx), xv = pick(s.x, s.idx), mv = pick(s.m, s.idx);
+    var ctrl = s.cs.map(function (v) { return pick(v, s.idx); });
+    var fe = [], groups = null;
+    if (meFe !== 'none') {
+      groups = pick(s.entV, s.idx).map(String);
+      fe.push({ name: s.entV, groups: groups });
+      if (meFe === 'twoway') fe.push({ name: s.timeV, groups: pick(s.timeV, s.idx).map(String) });
+    }
+    var opt = {
+      y: yv, x: xv, controls: ctrl, ctrlNames: s.cs, fe: fe, se: meSe,
+      cluster: null, groups: groups, center: true,
+      boot: parseInt($('#meBoot').value, 10) || 0
+    };
+    var wrap = $('#mechResult');
+    wrap.innerHTML = '<div class="note" style="padding:16px 18px">正在估计' +
+      (opt.boot ? '（含 ' + opt.boot + ' 次 Bootstrap，请稍候）' : '') + '…</div>';
+    $('#mechMeta').textContent = '计算中';
+    setTimeout(function () {
+      try {
+        if (mechMode === 'mod') {
+          opt.mod = mv;
+          renderModeration(MLEffect.moderation(opt), s);
+        } else {
+          opt.med = mv;
+          renderMediation(MLEffect.mediation(opt), s);
+        }
+      } catch (e) {
+        wrap.innerHTML = '<div class="note" style="padding:16px 18px">' + esc(e.message || '机制检验失败') + '</div>';
+        $('#mechMeta').textContent = '无法完成';
+      }
+    }, 60);
+  }
+
+  function mechCard(lab, val, sub) {
+    return '<div class="stat-card"><div class="lab">' + esc(lab) + '</div><div class="val">' + val +
+      '</div><div class="sub">' + esc(sub || '') + '</div></div>';
+  }
+  /* 量纲差异大时保留有效数字，避免 0.0000 */
+  function fmtC(v) {
+    if (!isFinite(v)) return '—';
+    var a = Math.abs(v);
+    if (a === 0) return '0.0000';
+    if (a >= 0.001) return v.toFixed(4);
+    if (a >= 0.0001) return v.toFixed(5);
+    return v.toExponential(2);
+  }
+
+  function renderModeration(out, s) {
+    var r = out.res, it = out.inter;
+    $('#mechTitle').textContent = '调节效应：' + s.x + ' × ' + s.m;
+    $('#mechMeta').textContent = 'N = ' + r.n + ' · ' + (out.center ? '交互项已中心化' : '未中心化');
+    var html = '<div class="grid-4" style="padding:16px 18px 4px">' +
+      mechCard('交互项系数', fmtC(it.b) + starsText(it), '标准误 ' + fmtC(it.se)) +
+      mechCard('p 值', it.p < 0.001 ? '<0.001' : fmt(it.p, 3), it.p < 0.1 ? '调节效应显著' : '调节效应不显著') +
+      mechCard('Bootstrap 95% 区间',
+        out.boot ? '[' + fmtC(out.boot.lo) + ', ' + fmtC(out.boot.hi) + ']' : '未运行',
+        out.boot ? 'B = ' + out.boot.B + '，' + (out.boot.lo > 0 || out.boot.hi < 0 ? '不含 0' : '包含 0') : '右侧可设次数') +
+      mechCard('样本量', String(r.n), 'R² = ' + fmt(r.r2, 3)) + '</div>';
+    html += '<table class="tbl" style="margin-top:6px"><thead><tr><th>变量</th><th class="num">系数</th>' +
+      '<th class="num">标准误</th><th class="num">t 值</th><th class="num">p 值</th></tr></thead><tbody>';
+    r.coefs.forEach(function (c) {
+      html += '<tr><td class="name">' + esc(c.name) + '</td><td class="num"><b>' + fmtC(c.b) +
+        '</b>' + starsText(c) + '</td><td class="num">' + fmtC(c.se) + '</td><td class="num">' +
+        fmt(c.t, 3) + '</td><td class="num">' + (c.p < 0.001 ? '<0.001' : fmt(c.p, 3)) + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    html += '<div class="card-b" style="border-top:1px solid var(--rule-2)">' +
+      '<b style="font-size:12.5px">简单斜率</b><span class="meta" style="margin-left:8px">' + esc(s.x) +
+      ' 对 ' + esc(s.y) + ' 的边际效应随 ' + esc(s.m) + ' 取值变化（±1 个标准差）</span>' +
+      '<table class="tbl" style="margin-top:8px"><thead><tr><th>调节水平</th><th class="num">边际效应</th>' +
+      '<th class="num">标准误</th><th class="num">t 值</th><th class="num">p 值</th></tr></thead><tbody>';
+    out.slopes.forEach(function (v) {
+      html += '<tr><td class="name">' + esc(v.label) + '</td><td class="num"><b>' + fmtC(v.b) + '</b></td>' +
+        '<td class="num">' + fmtC(v.se) + '</td><td class="num">' + fmt(v.t, 3) + '</td><td class="num">' +
+        (v.p < 0.001 ? '<0.001' : fmt(v.p, 3)) + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    html += '<div class="note" style="padding:12px 18px 16px">判读：交互项显著说明' + esc(s.m) +
+      ' 对 ' + esc(s.x) + ' 的影响存在调节作用；若高调节水平下边际效应更大且显著，即为"增强型"调节。' +
+      '交互项系数与中心化无关，中心化只改变主效应的含义。</div>';
+    $('#mechResult').innerHTML = html;
+  }
+
+  function renderMediation(out, s) {
+    $('#mechTitle').textContent = '中介效应：' + s.x + ' → ' + s.m + ' → ' + s.y;
+    $('#mechMeta').textContent = 'N = ' + out.eqC.n + ' · 逐步法 + Sobel' + (out.boot ? ' + Bootstrap' : '');
+    var sig = out.boot ? (out.boot.lo > 0 || out.boot.hi < 0) : (isFinite(out.sobelP) && out.sobelP < 0.1);
+    var html = '<div class="grid-4" style="padding:16px 18px 4px">' +
+      mechCard('总效应 c', fmt(out.c.b, 4) + starsText(out.c), '标准误 ' + fmt(out.c.se, 4)) +
+      mechCard('间接效应 a×b', fmt(out.indirect, 4), 'Bootstrap 区间 ' + (out.boot ? '[' + fmt(out.boot.lo, 3) + ', ' + fmt(out.boot.hi, 3) + ']' : '未运行')) +
+      mechCard('Sobel 检验', 'z = ' + fmt(out.sobelZ, 3), 'p = ' + (out.sobelP < 0.001 ? '<0.001' : fmt(out.sobelP, 3))) +
+      mechCard('中介占比', isFinite(out.prop) ? (out.prop * 100).toFixed(1) + '%' : '—',
+        sig ? '间接效应显著' : '间接效应不显著') + '</div>';
+    html += '<table class="tbl" style="margin-top:6px"><thead><tr><th>方程</th><th>系数</th>' +
+      '<th class="num">估计值</th><th class="num">标准误</th><th class="num">p 值</th></tr></thead><tbody>';
+    function row(eq, label, c) {
+      if (!c) return '';
+      return '<tr><td class="name">' + esc(eq) + '</td><td>' + esc(label) + '</td><td class="num"><b>' +
+        fmt(c.b, 4) + '</b>' + starsText(c) + '</td><td class="num">' + fmt(c.se, 4) +
+        '</td><td class="num">' + (c.p < 0.001 ? '<0.001' : fmt(c.p, 3)) + '</td></tr>';
+    }
+    html += row('方程 1：' + s.y + ' ← ' + s.x, '总效应 c', out.c);
+    html += row('方程 2：' + s.m + ' ← ' + s.x, 'a（X→M）', out.a);
+    html += row('方程 3：' + s.y + ' ← ' + s.x + ' + ' + s.m, 'b（M→Y）', out.b);
+    html += row('方程 3：' + s.y + ' ← ' + s.x + ' + ' + s.m, "c'（直接效应）", out.cp);
+    html += '</tbody></table>';
+    var verdict;
+    if (sig && out.cp && out.cp.p < 0.1) verdict = '部分中介：间接效应显著，且直接效应仍显著';
+    else if (sig && out.cp && out.cp.p >= 0.1) verdict = '完全中介：间接效应显著，直接效应不再显著';
+    else verdict = '中介效应不成立：间接效应的置信区间包含 0';
+    html += '<div class="note" style="padding:12px 18px 16px"><b>判读：</b>' + esc(verdict) +
+      (out.boot ? '（Bootstrap=' + out.boot.B + ' 次，' + (out.boot.lo > 0 || out.boot.hi < 0 ? '区间不含 0' : '区间含 0') + '）' : '') +
+      '。中介占比 = a×b / c，仅作参考，直接与间接效应方向相反时该比例无实质含义。</div>';
+    $('#mechResult').innerHTML = html;
+  }
+
+  /* ================= 政策评估 DID ================= */
+  var didC = null, didMode = 'base', didType = 'two', didSe = 'hc1';
+  var didTitles = {
+    base: '基准 DID', event: '事件研究与平行趋势', parallel: '平行趋势检验',
+    stagger: '交错处理稳健估计',
+    psm: 'PSM-DID', ddd: '三重差分 DDD', placebo: '安慰剂检验'
+  };
+  var didHints = {
+    base: '双向固定效应下估计处理效应；两期设定同时给出处理组／对照组的四格均值表。',
+    event: '以政策前一期为基准，估计各相对时点的处理效应，并联合检验前置项是否为零。',
+    parallel: '专门检验政策前处理组与对照组是否同趋势：前置期联合检验、线性趋势差异检验，多期还给出 Sun–Abraham 前置检验。',
+    stagger: 'Callaway–Sant\'Anna 分组-时期 ATT 与 Sun–Abraham 交互加权，避免交错处理下 TWFE 的负权重。',
+    psm: 'Logit 估计倾向得分，最近邻卡尺匹配后估计 DID，并报告匹配前后的标准化偏差。',
+    ddd: '需要 0/1 的第三维分组变量，估计「处理组 × 政策后 × 分组」的三重交互。',
+    placebo: '随机重排处理分配（保留处理个体数量），重复估计并给出经验 p 值。'
+  };
+
+  function refreshDIDSelects() {
+    fillSelect('#didY', null, true); fillSelect('#didTreat'); fillSelect('#didPost');
+    fillSelect('#didFirst'); fillSelect('#didInt', null, true);
+    fillSelect('#didEntity'); fillSelect('#didTime'); fillSelect('#didCluster'); fillSelect('#didS');
+    if (!S.data) { renderDIDStats(); return; }
+    var nums = S.data.cols.filter(function (c) { return c.type === 'num'; }).map(function (c) { return c.name; });
+    function prefer(id, keys, fallback) {
+      var cur = $(id).value;
+      if (cur) return cur;
+      for (var i = 0; i < keys.length; i++) if (nums.indexOf(keys[i]) >= 0) return keys[i];
+      return fallback || '';
+    }
+    $('#didY').value = prefer('#didY', ['lnGTFP', 'y', 'gdp', 'roa'], nums[0] || '');
+    $('#didTreat').value = prefer('#didTreat', ['treat', 'treated', 'did_treat', 'policy', '处理组'], '');
+    $('#didPost').value = prefer('#didPost', ['post', 'after', 'policy_post', '政策后'], '');
+    $('#didFirst').value = prefer('#didFirst', ['first', 'first_year', 'policy_year', 'gvar', 'cohort', '首次处理年份'], '');
+    $('#didInt').value = prefer('#didInt', ['intensity', 'dose', '强度'], '');
+    if (!$('#didEntity').value)// 个体
+      $('#didEntity').value = $('#feEntity').value || S.panel.id || '';
+    if (!$('#didTime').value)
+      $('#didTime').value = $('#feTime').value || S.panel.time || '';
+    if (!$('#didCluster').value) $('#didCluster').value = $('#didEntity').value;
+    if (!$('#didS').value) $('#didS').value = prefer('#didS', ['group2', 'south', 'east', '分组'], '');
+    if (didC) { didC.prune(); didC.render(); }
+    renderDIDStats();
+  }
+
+  function renderDIDStats() {
+    var wrap = $('#didStats');
+    if (!wrap) return;
+    function card(lab, val, sub) {
+      return '<div class="stat-card"><div class="lab">' + lab + '</div><div class="val">' + val +
+        '</div><div class="sub">' + sub + '</div></div>';
+    }
+    if (!S.data) {
+      wrap.innerHTML = card('观测数', '—', '尚未载入数据') + card('个体数', '—', '—') +
+        card('时期数', '—', '—') + card('处理个体', '—', '—');
+      return;
+    }
+    var entV = $('#didEntity').value, timeV = $('#didTime').value;
+    var n = S.data.nrow, nEnt = '—', nT = '—', span = '—';
+    if (entV) {
+      var seen = {}, c = 0;
+      var col = colByName(entV);
+      for (var i = 0; i < col.values.length; i++) {
+        var v = col.values[i];
+        if (v === '') continue;
+        if (!seen[v]) { seen[v] = 1; c++; }
+      }
+      nEnt = c;
+    }
+    if (timeV) {
+      var ts = {}, colT = colByName(timeV);
+      for (i = 0; i < colT.values.length; i++) if (isFinite(colT.values[i])) ts[colT.values[i]] = 1;
+      var ks = Object.keys(ts).map(Number).sort(function (a, b) { return a - b; });
+      nT = ks.length;
+      if (ks.length) span = ks[0] + '–' + ks[ks.length - 1];
+    }
+    var nTreat = '—';
+    if (didType === 'staggered') {
+      var fv = $('#didFirst').value, fcol = fv ? colByName(fv) : null;
+      if (fcol && entV) {
+        var s2 = {}, cnt = 0, ccol = colByName(entV);
+        for (i = 0; i < ccol.values.length; i++) {
+          var e = ccol.values[i];
+          if (e === '' || s2[e]) continue;
+          s2[e] = 1;
+          if (fcol.values[i] > 0) cnt++;
+        }
+        nTreat = cnt;
+      }
+    } else if (didType === 'two') {
+      var tv = $('#didTreat').value, tcol = tv ? colByName(tv) : null;
+      if (tcol && entV) {
+        var s3 = {}, cnt2 = 0, ccol2 = colByName(entV);
+        for (i = 0; i < ccol2.values.length; i++) {
+          var e2 = ccol2.values[i];
+          if (e2 === '' || s3[e2]) continue;
+          s3[e2] = 1;
+          if (tcol.values[i] > 0.5) cnt2++;
+        }
+        nTreat = cnt2;
+      }
+    }
+    wrap.innerHTML = card('观测数', n, '行') + card('个体数', nEnt, '个') +
+      card('时期数', nT, span) + card('处理个体', nTreat, didType === 'continuous' ? '连续强度' : '个');
+  }
+
+  function didSetup() {
+    if (!S.data) throw new Error('请先导入数据');
+    var y = $('#didY').value, entV = $('#didEntity').value, timeV = $('#didTime').value;
+    if (!y) throw new Error('请选择因变量');
+    if (!entV || !timeV) throw new Error('DID 需要个体变量与时间变量');
+    var cs = didC ? didC.get() : [];
+    var need = [y, entV, timeV].concat(cs);
+    var treatV = '', postV = '', firstV = '', intV = '';
+    if (didType === 'two') {
+      treatV = $('#didTreat').value; postV = $('#didPost').value;
+      if (!treatV || !postV) throw new Error('两期设定需要处理组变量与政策后时期变量');
+      need.push(treatV, postV);
+    } else if (didType === 'staggered') {
+      firstV = $('#didFirst').value;
+      if (!firstV) throw new Error('多期设定需要首次处理年份变量');
+      need.push(firstV);
+    } else {
+      intV = $('#didInt').value; postV = $('#didPost').value;
+      if (!intV || !postV) throw new Error('连续设定需要处理强度与政策后时期变量');
+      need.push(intV, postV);
+    }
+    var clusterV = $('#didCluster').value;
+    if (didSe === 'cluster') {
+      if (!clusterV) throw new Error('请选择聚类变量');
+      need.push(clusterV);
+    }
+    if (didMode === 'ddd') {
+      var sNeed = $('#didS').value;
+      if (sNeed && need.indexOf(sNeed) < 0) need.push(sNeed);
+    }
+    var idx = completeIdx(need);
+    if (idx.length < 20) throw new Error('有效样本不足 20（N=' + idx.length + '）');
+    var time = pick(timeV, idx).map(Number);
+    for (var i = 0; i < time.length; i++) {
+      if (!isFinite(time[i])) throw new Error('时间变量需要是数值年份');
+    }
+    var d = {
+      y: pick(y, idx), time: time, entity: pick(entV, idx).map(String),
+      treat: [], post: [], first: [], intensity: [],
+      controls: cs.map(function (v) { return pick(v, idx); }), controlNames: cs,
+      type: didType, se: didSe,
+      cluster: didSe === 'cluster' ? pick(clusterV, idx) : null,
+      clusterName: didSe === 'cluster' ? clusterV : null,
+      idx: idx, yName: y, entV: entV, timeV: timeV,
+      treatV: treatV, postV: postV, firstV: firstV, intV: intV
+    };
+    var j;
+    if (didType === 'two') {
+      var tr = pick(treatV, idx), po = pick(postV, idx);
+      for (j = 0; j < tr.length; j++) {
+        if (tr[j] !== 0 && tr[j] !== 1) throw new Error('处理组变量需要是 0/1');
+        if (po[j] !== 0 && po[j] !== 1) throw new Error('政策后时期变量需要是 0/1');
+      }
+      d.treat = tr; d.post = po;
+      d.first = tr.map(function () { return 0; });
+      d.intensity = tr.map(function () { return 0; });
+    } else if (didType === 'staggered') {
+      var f = pick(firstV, idx).map(Number);
+      for (j = 0; j < f.length; j++) if (!isFinite(f[j]) || f[j] < 0) throw new Error('首次处理年份应为非负数值，未处理填 0');
+      d.first = f.map(function (v) { return v > 0 ? Math.round(v) : 0; });
+      d.treat = d.first.map(function (v) { return v > 0 ? 1 : 0; });
+      d.post = d.first.map(function () { return 0; });
+      d.intensity = d.first.map(function () { return 0; });
+    } else {
+      var it = pick(intV, idx), po2 = pick(postV, idx);
+      for (j = 0; j < po2.length; j++) if (po2[j] !== 0 && po2[j] !== 1) throw new Error('政策后时期变量需要是 0/1');
+      d.intensity = it; d.post = po2;
+      d.treat = po2.map(function () { return 0; });
+      d.first = po2.map(function () { return 0; });
+    }
+    return d;
+  }
+
+  function runDIDAnalysis() {
+    if (!S.data) return toast('请先导入数据', true);
+    if (typeof MLDID === 'undefined') return toast('DID 组件未加载', true);
+    var d;
+    try { d = didSetup(); }
+    catch (e) { return toast(e.message, true); }
+    var wrap = $('#didResult'), meta = $('#didMeta');
+    wrap.innerHTML = '<div class="note" style="padding:16px 18px">正在估计' +
+      ((didMode === 'stagger' || didMode === 'placebo') ? '（含重抽样，请稍候）' : '') + '…</div>';
+    if (meta) meta.textContent = '计算中';
+    setTimeout(function () {
+      try {
+        var pre = parseInt($('#didPreWin').value, 10) || 3;
+        var post = parseInt($('#didPostWin').value, 10) || 4;
+        if (didMode === 'base') renderDIDBase(MLDID.twoway(d), d);
+        else if (didMode === 'event') {
+          if (didType === 'continuous') throw new Error('连续强度处理不适用事件研究，请切换为「多期」');
+          renderDIDEvent(MLDID.eventStudy(d, pre, post), d);
+        } else if (didMode === 'parallel') {
+          if (didType === 'continuous') throw new Error('连续强度处理不适用平行趋势检验，请切换为「两期」或「多期」');
+          renderDIDParallel(MLDID.parallel(d, pre, post), d);
+        } else if (didMode === 'stagger') {
+          if (didType !== 'staggered') throw new Error('交错稳健估计需要把处理结构设为「多期」');
+          renderDIDStagger(d, pre, post);
+        } else if (didMode === 'psm') {
+          if (didType === 'continuous') throw new Error('PSM-DID 需要两期或多期的 0/1 处理');
+          var k = parseInt($('#psmK').value, 10) || 1;
+          var cal = parseFloat($('#psmCaliper').value) || 0.05;
+          renderDIDPSM(MLDID.psm(d, { k: k, caliper: cal }), d);
+        } else if (didMode === 'ddd') {
+          var sV = $('#didS').value;
+          if (!sV) throw new Error('三重差分需要选择第三维分组变量');
+          var sArr = pick(sV, d.idx);
+          for (var i = 0; i < sArr.length; i++) {
+            if (sArr[i] !== 0 && sArr[i] !== 1) throw new Error('第三维分组变量需要是 0/1');
+          }
+          renderDIDDDD(MLDID.ddd(d, sArr), d, sV);
+        } else {
+          var reps = parseInt($('#didBoot').value, 10) || 250;
+          renderDIDPlacebo(MLDID.placebo(d, reps), d);
+        }
+      } catch (e) {
+        wrap.innerHTML = '<div class="note" style="padding:16px 18px">' + esc(e.message || 'DID 估计失败') + '</div>';
+        if (meta) meta.textContent = '无法完成';
+      }
+    }, 50);
+  }
+
+  function didCoefTable(res, highlight) {
+    var html = '<table class="tbl"><thead><tr><th>变量</th><th class="num">系数</th><th class="num">标准误</th>' +
+      '<th class="num">t 值</th><th class="num">p 值</th><th class="num">95% 置信区间</th></tr></thead><tbody>';
+    res.coefs.forEach(function (c) {
+      var on = c.name === highlight;
+      html += '<tr' + (on ? ' style="background:var(--wash-2)"' : '') + '><td class="name">' +
+        (on ? '<b>' : '') + esc(c.name) + (on ? '</b>' : '') + '</td>' +
+        '<td class="num"><b>' + fmt(c.b, 4) + '</b>' + starsText(c) + '</td>' +
+        '<td class="num">' + fmt(c.se, 4) + '</td>' +
+        '<td class="num">' + fmt(c.t, 3) + '</td>' +
+        '<td class="num">' + fmt(c.p, 4) + '</td>' +
+        '<td class="num">[' + fmt(c.lo, 3) + ', ' + fmt(c.hi, 3) + ']</td></tr>';
+    });
+    return html + '</tbody></table>';
+  }
+  function didTag(text, tone) {
+    return '<span class="tag' + (tone ? ' ' + tone : '') + '">' + text + '</span>';
+  }
+  function didCode(lines) {
+    return '<div class="card-b" style="border-top:1px solid var(--rule-2);background:var(--wash-2)">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
+      '<b style="font-size:12.5px">Stata 等价命令</b><span class="meta" style="font-family:var(--mono);font-size:10.5px;color:var(--muted)">CODE</span></div>' +
+      '<pre class="code">' + esc(lines.join('\n')) + '</pre></div>';
+  }
+
+  function renderDIDBase(out, d) {
+    var c = out.coef;
+    var seLab = d.se === 'cluster' ? '聚类标准误（' + d.clusterName + '）' : '异方差稳健标准误';
+    var html = '<div class="card-b" style="padding-bottom:8px"><div class="model-meta">' +
+      didTag('因变量 ' + esc(d.yName), 'solid') + didTag(seLab) +
+      didTag('个体 ' + esc(d.entV)) + didTag('时间 ' + esc(d.timeV)) +
+      didTag('N = ' + out.n) + didTag('处理组 ' + out.nTreated) + didTag('对照组 ' + out.nControl) + '</div></div>';
+    if (out.cells) {
+      html += '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+        '<div style="padding:12px 16px 4px"><b style="font-size:12.5px">2×2 四格均值</b>' +
+        '<span class="meta" style="margin-left:8px">政策前／后 × 处理组／对照组</span></div>' +
+        '<table class="tbl"><thead><tr><th>组别</th><th class="num">政策前</th><th class="num">政策后</th><th class="num">差分</th><th class="num">观测数</th></tr></thead><tbody>' +
+        '<tr><td class="name">处理组</td><td class="num">' + fmt(out.cells.tp, 3) + '</td><td class="num">' + fmt(out.cells.tq, 3) +
+        '</td><td class="num">' + fmt(out.cells.d1, 3) + '</td><td class="num">' + (out.cells.ntp + out.cells.ntq) + '</td></tr>' +
+        '<tr><td class="name">对照组</td><td class="num">' + fmt(out.cells.cp, 3) + '</td><td class="num">' + fmt(out.cells.cq, 3) +
+        '</td><td class="num">' + fmt(out.cells.d2, 3) + '</td><td class="num">' + (out.cells.ncp + out.cells.ncq) + '</td></tr>' +
+        '<tr style="background:var(--wash-2)"><td class="name"><b>DID</b></td><td class="num">—</td><td class="num">—</td>' +
+        '<td class="num"><b>' + fmt(out.cells.did, 4) + '</b></td><td class="num">—</td></tr>' +
+        '</tbody></table></div>';
+    }
+    html += '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' + didCoefTable(out.res, 'DID 处理效应') + '</div>';
+    html += '<div class="stat-strip"><div><div class="lab">观测数</div><div class="val">' + out.n + '</div></div>' +
+      '<div><div class="lab">组内 R²</div><div class="val">' + fmt(out.res.r2, 4) + '</div></div>' +
+      '<div><div class="lab">调整 R²</div><div class="val">' + fmt(out.res.r2adj, 4) + '</div></div>' +
+      '<div><div class="lab">残差标准差</div><div class="val">' + fmt(out.res.sigma, 4) + '</div></div>' +
+      '<div><div class="lab">DID 系数</div><div class="val">' + fmt(c.b, 4) + '</div></div></div>';
+    var code = ['* 计量工坊 MetriLab 自动生成'];
+    if (d.type === 'two') {
+      code.push('gen did = ' + d.treatV + '*' + d.postV);
+      code.push('xtset ' + d.entV + ' ' + d.timeV);
+      code.push('xtreg ' + d.yName + ' did ' + (d.controlNames.join(' ') || '') + ' i.' + d.timeV + ', fe' +
+        (d.se === 'cluster' ? ' vce(cluster ' + d.clusterName + ')' : ' vce(robust)'));
+    } else {
+      code.push('gen post = ' + d.timeV + ' >= ' + d.firstV);
+      code.push('xtset ' + d.entV + ' ' + d.timeV);
+      code.push('reghdfe ' + d.yName + ' did ' + (d.controlNames.join(' ') || '') +
+        ', absorb(' + d.entV + ' ' + d.timeV + ')' + (d.se === 'cluster' ? ' cluster(' + d.clusterName + ')' : ' robust'));
+    }
+    html += didCode(code);
+    $('#didResult').innerHTML = html;
+    $('#didMeta').textContent = 'DID = ' + fmt(c.b, 4) + '（p = ' + fmt(c.p, 3) + '）';
+  }
+
+  function renderDIDEvent(out, d) {
+    var meta = $('#didMeta');
+    var preTxt = out.preTest ? (out.preTest.p < 0.1 ? '前置系数联合显著，平行趋势存疑' : '前置系数联合不显著，平行趋势可接受') : '—';
+    var html = '<div class="card-b" style="padding-bottom:8px"><div class="model-meta">' +
+      didTag('事件窗口 ' + (out.nGroups ? out.nGroups + ' 个处理组' : ''), 'solid') +
+      (out.preTest ? didTag('前置联合检验 χ²(' + out.preTest.df + ') = ' + fmt(out.preTest.chi2, 2) +
+        '，p = ' + fmt(out.preTest.p, 3), out.preTest.p < 0.1 ? 'warn' : 'ok') : '') +
+      didTag('N = ' + out.res.n) + '</div></div>' +
+      '<div class="card-b" style="border-top:1px solid var(--rule-2)"><div class="chart-box" style="padding:0">' +
+      MLDID.eventSvg(out.points, '事件研究：相对政策时点的系数与 95% 置信区间') + '</div></div>';
+    html += '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+      '<table class="tbl"><thead><tr><th>相对时点</th><th class="num">系数</th><th class="num">标准误</th>' +
+      '<th class="num">t 值</th><th class="num">p 值</th><th class="num">95% 置信区间</th></tr></thead><tbody>';
+    out.points.forEach(function (p) {
+      html += '<tr><td class="name">' + esc(p.label) + (p.k === -1 ? '（基准）' : '') + '</td>' +
+        '<td class="num"><b>' + fmt(p.b, 4) + '</b></td><td class="num">' + fmt(p.se, 4) + '</td>' +
+        '<td class="num">' + fmt(p.b / p.se, 3) + '</td><td class="num">' + fmt(p.p, 4) + '</td>' +
+        '<td class="num">[' + fmt(p.lo, 3) + ', ' + fmt(p.hi, 3) + ']</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    html += '<div class="note" style="padding:12px 18px">' + preTxt + '。前置项（相对时点小于 −1）用于检验平行趋势；' +
+      '若前置项显著偏离 0，说明处理组与对照组在政策前已存在趋势差异。' +
+      (out.nGroups > 1 ? '当前有 ' + out.nGroups + ' 个处理批次，TWFE 事件研究会把已处理组当作对照，前置项本身可能被污染，' +
+        '请以「交错稳健」页的 Sun–Abraham 前置联合检验为准。' : '') + '</div>';
+    var rhs = ['ib-1.rel'].concat(d.controlNames).join(' ');
+    html += didCode([
+      '* 计量工坊 MetriLab 自动生成',
+      'gen rel = ' + d.timeV + ' - ' + (d.type === 'two' ? '政策年份' : d.firstV),
+      'xtset ' + d.entV + ' ' + d.timeV,
+      'reghdfe ' + d.yName + ' ' + rhs + ', absorb(' + d.entV + ' ' + d.timeV + ')' +
+      (d.se === 'cluster' ? ' cluster(' + d.clusterName + ')' : ' robust'),
+      'testparm ' + out.points.filter(function (p) { return p.k < 0; }).map(function (p) { return 'rel' + p.label; }).join(' ')
+    ]);
+    $('#didResult').innerHTML = html;
+    if (meta) meta.textContent = out.preTest ? ('前置联合检验 p = ' + fmt(out.preTest.p, 3)) : '事件研究完成';
+  }
+
+  function renderDIDParallel(out, d) {
+    var pass = out.verdict === '通过';
+    var html = '<div class="card-b"><div class="model-meta">' +
+      didTag('平行趋势检验', 'solid') + didTag('前置期 ' + out.nPre + ' 个') + didTag('基准期 τ = −1') +
+      (out.joint ? didTag('前置联合 χ²(' + out.joint.df + ') = ' + fmt(out.joint.chi2, 2) +
+        '，p = ' + fmt(out.joint.p, 3), out.joint.p < 0.1 ? 'warn' : 'ok') : '') +
+      (out.saPre ? didTag('SA 前置 χ²(' + out.saPre.df + ') = ' + fmt(out.saPre.chi2, 2) +
+        '，p = ' + fmt(out.saPre.p, 3), out.saPre.p < 0.1 ? 'warn' : 'ok') : '') +
+      '</div><div class="grid-4" style="margin-top:12px">' +
+      '<div class="stat-card"><div class="lab">前置系数联合检验</div><div class="val">' +
+      (out.joint ? fmt(out.joint.p, 3) : '—') + '</div><div class="sub">' +
+      (out.joint ? 'χ²(' + out.joint.df + ') = ' + fmt(out.joint.chi2, 2) : '无前置期') +
+      '</div></div>' +
+      '<div class="stat-card"><div class="lab">线性趋势差异</div><div class="val">' +
+      (out.slope ? fmt(out.slope.p, 3) : '—') + '</div><div class="sub">' +
+      (out.slope ? '斜率 ' + fmt(out.slope.b, 4) + '，se ' + fmt(out.slope.se, 4) : '前置样本不足') +
+      '</div></div>' +
+      '<div class="stat-card"><div class="lab">' + (out.stagger ? 'SA 前置联合检验' : '前置期个数') +
+      '</div><div class="val">' + (out.stagger ? (out.saPre ? fmt(out.saPre.p, 3) : '—') : out.nPre) +
+      '</div><div class="sub">' + (out.stagger ? (out.saPre ? (out.saPre.p < 0.1 ? '前置项联合显著' : '不拒绝原假设') : '无对照个体') : '政策前相对时点') +
+      '</div></div>' +
+      '<div class="stat-card"><div class="lab">判读</div><div class="val" style="font-size:15px">' +
+      out.verdict + '</div><div class="sub">' + (pass ? '平行趋势可接受' : '平行趋势存疑') + '</div></div>' +
+      '</div></div>';
+    html += '<div class="card-b" style="border-top:1px solid var(--rule-2)"><div class="chart-box" style="padding:0">' +
+      MLDID.eventSvg(out.points, '平行趋势：政策前各相对时点系数与 95% 置信区间') + '</div></div>';
+    html += '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+      '<div style="padding:12px 16px 4px"><b style="font-size:12.5px">政策前各期系数</b>' +
+      '<span class="meta" style="margin-left:8px">全部前置期应与 0 无显著差异</span></div>' +
+      '<table class="tbl"><thead><tr><th>相对时点</th><th class="num">系数</th><th class="num">标准误</th>' +
+      '<th class="num">t 值</th><th class="num">p 值</th><th class="num">95% 置信区间</th><th>判读</th></tr></thead><tbody>';
+    out.prePoints.forEach(function (p) {
+      var zeroIn = p.lo <= 0 && p.hi >= 0;
+      html += '<tr><td class="name">' + esc(p.label) + '</td>' +
+        '<td class="num"><b>' + fmt(p.b, 4) + '</b></td><td class="num">' + fmt(p.se, 4) + '</td>' +
+        '<td class="num">' + fmt(p.b / p.se, 3) + '</td><td class="num">' + fmt(p.p, 4) + '</td>' +
+        '<td class="num">[' + fmt(p.lo, 3) + ', ' + fmt(p.hi, 3) + ']</td>' +
+        '<td><span class="tag ' + (zeroIn ? 'ok' : 'warn') + '">' + (zeroIn ? '不显著' : '显著偏离') + '</span></td></tr>';
+    });
+    html += '</tbody></table></div>';
+    if (out.slope) {
+      html += '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+        '<div style="padding:12px 16px 4px"><b style="font-size:12.5px">线性趋势差异检验</b>' +
+        '<span class="meta" style="margin-left:8px">政策前样本，处理组 × 时间趋势的斜率</span></div>' +
+        '<div class="stat-strip"><div><div class="lab">斜率系数</div><div class="val">' + fmt(out.slope.b, 4) + '</div></div>' +
+        '<div><div class="lab">标准误</div><div class="val">' + fmt(out.slope.se, 4) + '</div></div>' +
+        '<div><div class="lab">t 值</div><div class="val">' + fmt(out.slope.t, 3) + '</div></div>' +
+        '<div><div class="lab">p 值</div><div class="val">' + fmt(out.slope.p, 4) + '</div></div>' +
+        '<div><div class="lab">样本量</div><div class="val">' + out.slope.n + '</div></div></div></div>';
+    }
+    html += '<div class="note" style="padding:12px 18px">平行趋势检验考察政策前处理组与对照组的因变量走势是否一致：' +
+      '前置系数联合检验的原假设是全部前置期系数为 0；线性趋势差异检验用政策前样本回归因变量对「处理组 × 时间趋势」，' +
+      '原假设是两组斜率相同。' +
+      'p 值大于 0.1 表示不拒绝原假设、平行趋势可接受；前置期系数显著偏离 0 时，应谨慎解释 DID 结果，' +
+      '可改用 PSM-DID 或控制组别专属时间趋势。' +
+      (out.stagger ? '多期交错处理下，TWFE 事件研究会把已处理组当作对照，前置系数可能被污染，此处判读以 Sun–Abraham 前置联合检验为准。' : '') +
+      '</div>';
+    var relVar = d.type === 'two' ? '政策年份' : d.firstV;
+    var preCond = d.type === 'two' ? (d.postV + ' == 0') :
+      (out.preStart ? (d.timeV + ' < ' + out.preStart) : '政策前');
+    html += didCode([
+      '* 计量工坊 MetriLab 自动生成',
+      'gen rel = ' + d.timeV + ' - ' + relVar,
+      'xtset ' + d.entV + ' ' + d.timeV,
+      'reghdfe ' + d.yName + ' ib-1.rel ' + d.controlNames.join(' ') + ', absorb(' + d.entV + ' ' + d.timeV + ')' +
+        (d.se === 'cluster' ? ' cluster(' + d.clusterName + ')' : ' robust'),
+      'testparm ' + out.prePoints.map(function (p) { return 'rel' + p.label; }).join(' '),
+      'gen grp = ' + (d.type === 'two' ? d.treatV : '(' + d.firstV + ' > 0)'),
+      'reghdfe ' + d.yName + ' c.grp#c.' + d.timeV + ' ' + d.controlNames.join(' ') + ' if ' + preCond +
+        ', absorb(' + d.entV + ' ' + d.timeV + ')' +
+        (d.se === 'cluster' ? ' cluster(' + d.clusterName + ')' : ' robust')
+    ]);
+    $('#didResult').innerHTML = html;
+    $('#didMeta').textContent = '平行趋势：' + out.verdict +
+      (out.stagger && out.saPre ? '（SA 前置检验 p = ' + fmt(out.saPre.p, 3) + '）'
+        : (out.joint ? '（联合检验 p = ' + fmt(out.joint.p, 3) + '）' : ''));
+  }
+
+  function renderDIDStagger(d, pre, post) {
+    var B = parseInt($('#didBoot').value, 10) || 200;
+    var tw = MLDID.twoway(d);
+    var cs = MLDID.callaway(d, { boot: B, control: 'never' });
+    var sa = MLDID.sanbraham(d, pre, post);
+    var html = '<div class="card-b"><div class="model-meta">' +
+      didTag('CS 分组-时期 ATT', 'solid') + didTag('Bootstrap ' + cs.B + ' 次') +
+      didTag('处理组 ' + cs.nGroups) + didTag(cs.control === 'never' ? '对照：从未处理' : '对照：尚未处理') +
+      didTag('N = ' + d.y.length) +
+      (cs.preMean ? didTag('前置平均 ATT = ' + fmt(cs.preMean.att, 3) + '（p = ' + fmt(cs.preMean.p, 3) + '）',
+        cs.preMean.p < 0.1 ? 'warn' : 'ok') : '') +
+      (sa.preTest ? didTag('SA 前置联合 χ²(' + sa.preTest.df + ') = ' + fmt(sa.preTest.chi2, 2) +
+        '，p = ' + fmt(sa.preTest.p, 3), sa.preTest.p < 0.1 ? 'warn' : 'ok') : '') + '</div>' +
+      '<div class="grid-4" style="margin-top:12px">' +
+      '<div class="stat-card"><div class="lab">CS 总体 ATT</div><div class="val">' + fmt(cs.overall.att, 4) +
+      '</div><div class="sub">95% [' + fmt(cs.overall.lo, 3) + ', ' + fmt(cs.overall.hi, 3) + ']</div></div>' +
+      '<div class="stat-card"><div class="lab">Bootstrap 标准误</div><div class="val">' + fmt(cs.overall.se, 4) +
+      '</div><div class="sub">p = ' + fmt(cs.overall.p, 3) + '</div></div>' +
+      '<div class="stat-card"><div class="lab">TWFE 估计</div><div class="val">' + fmt(tw.coef.b, 4) +
+      '</div><div class="sub">p = ' + fmt(tw.coef.p, 3) + '，可能受负权重影响</div></div>' +
+      '<div class="stat-card"><div class="lab">SA 前置检验</div><div class="val">' +
+      (sa.preTest ? fmt(sa.preTest.p, 3) : '—') + '</div><div class="sub">' +
+      (sa.preTest ? (sa.preTest.p < 0.1 ? '前置项联合显著，趋势存疑' : '平行趋势可接受') : '无前置期') +
+      '</div></div>' +
+      '</div></div>';
+    html += '<div class="card-b" style="border-top:1px solid var(--rule-2)"><div class="chart-box" style="padding:0">' +
+      MLDID.eventSvg(cs.event.map(function (p) { return { k: p.e, label: String(p.e), b: p.att, lo: p.lo, hi: p.hi }; }),
+        'Callaway–Sant\'Anna：各相对时点的 ATT 与 95% 置信区间') + '</div></div>';
+    var byK = {};
+    cs.event.forEach(function (p) { byK[p.e] = { k: p.e, cs: p }; });
+    sa.points.forEach(function (p) { (byK[p.k] = byK[p.k] || { k: p.k }).sa = p; });
+    var keys = Object.keys(byK).map(Number).sort(function (a, b) { return a - b; });
+    html += '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+      '<div style="padding:12px 16px 4px"><b style="font-size:12.5px">事件时间聚合对比</b>' +
+      '<span class="meta" style="margin-left:8px">CS 与 Sun–Abraham 两套估计</span></div>' +
+      '<table class="tbl"><thead><tr><th>相对时点</th><th class="num">CS ATT</th><th class="num">CS 95% 区间</th>' +
+      '<th class="num">SA 系数</th><th class="num">SA 95% 区间</th></tr></thead><tbody>';
+    keys.forEach(function (k) {
+      var r = byK[k];
+      html += '<tr><td class="name">' + k + '</td>' +
+        '<td class="num"><b>' + (r.cs ? fmt(r.cs.att, 4) : '—') + '</b></td>' +
+        '<td class="num">' + (r.cs ? '[' + fmt(r.cs.lo, 3) + ', ' + fmt(r.cs.hi, 3) + ']' : '—') + '</td>' +
+        '<td class="num">' + (r.sa ? fmt(r.sa.b, 4) : '—') + '</td>' +
+        '<td class="num">' + (r.sa ? '[' + fmt(r.sa.lo, 3) + ', ' + fmt(r.sa.hi, 3) + ']' : '—') + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    html += '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+      '<div style="padding:12px 16px 4px"><b style="font-size:12.5px">分组 ATT（按政策年份）</b></div>' +
+      '<table class="tbl"><thead><tr><th>处理组（政策年份）</th><th class="num">ATT</th><th class="num">Bootstrap 标准误</th>' +
+      '<th class="num">95% 区间</th><th class="num">个体数</th><th class="num">政策后期数</th></tr></thead><tbody>';
+    cs.group.forEach(function (g) {
+      html += '<tr><td class="name">' + g.g + '</td><td class="num"><b>' + fmt(g.att, 4) + '</b></td>' +
+        '<td class="num">' + fmt(g.se, 4) + '</td><td class="num">[' + fmt(g.lo, 3) + ', ' + fmt(g.hi, 3) + ']</td>' +
+        '<td class="num">' + g.n + '</td><td class="num">' + g.periods + '</td></tr>';
+    });
+    html += '</tbody></table></div>' +
+      '<div class="note" style="padding:12px 18px">交错处理下，双向固定效应会把「已处理组」当作对照，产生负权重，' +
+      'TWFE 系数可能与真实 ATT 方向相反。CS 用「尚未处理／从未处理」作对照逐组逐期估计，SA 按处理组份额加权，' +
+      '两者在异质性处理效应下更稳健；若两者都接近 TWFE，可认为偏误较小。前置期 ATT 若明显偏离 0，提示平行趋势可能不成立。</div>';
+    html += didCode([
+      '* 计量工坊 MetriLab 自动生成',
+      'csdid ' + d.yName + ' ' + d.controlNames.join(' ') + ', ivar(' + d.entV + ') time(' + d.timeV + ') gvar(' + d.firstV + ')',
+      'estat event',
+      'eventstudyinteract ' + d.yName + ' ' + d.controlNames.join(' ') + ', cohort(' + d.firstV + ') control_cohort(never) absorb(' + d.entV + ' ' + d.timeV + ')'
+    ]);
+    $('#didResult').innerHTML = html;
+    $('#didMeta').textContent = 'CS ATT = ' + fmt(cs.overall.att, 4) + '（B=' + cs.B + '）';
+  }
+
+  function renderDIDPSM(out, d) {
+    var seLab = d.se === 'cluster' ? '聚类标准误（' + d.clusterName + '）' : '稳健标准误';
+    var html = '<div class="card-b"><div class="model-meta">' +
+      didTag('PSM-DID', 'solid') + didTag('匹配比例 1:' + out.k) + didTag('卡尺 ' + out.caliper) +
+      didTag(seLab) + didTag('匹配后观测 ' + out.matchedN) + '</div>' +
+      '<div class="grid-4" style="margin-top:12px">' +
+      '<div class="stat-card"><div class="lab">处理组个体</div><div class="val">' + out.nTreated + '</div><div class="sub">匹配成功 ' + out.nMatchedT + '</div></div>' +
+      '<div class="stat-card"><div class="lab">对照组个体</div><div class="val">' + out.nControl + '</div><div class="sub">被匹配 ' + out.nMatchedC + ' 次</div></div>' +
+      '<div class="stat-card"><div class="lab">未匹配处理组</div><div class="val">' + out.nUnmatched + '</div><div class="sub">卡尺外样本</div></div>' +
+      '<div class="stat-card"><div class="lab">匹配后 DID</div><div class="val">' + fmt(out.did.coef.b, 4) + '</div><div class="sub">p = ' + fmt(out.did.coef.p, 3) + '</div></div>' +
+      '</div></div>';
+    html += '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+      '<div style="padding:12px 16px 4px"><b style="font-size:12.5px">协变量平衡性</b>' +
+      '<span class="meta" style="margin-left:8px">标准化偏差 %，绝对值小于 10 视为平衡</span></div>' +
+      '<table class="tbl"><thead><tr><th>协变量</th><th class="num">匹配前偏差</th><th class="num">匹配后偏差</th><th>判读</th></tr></thead><tbody>';
+    out.balance.forEach(function (b) {
+      var ok = Math.abs(b.after) < 10;
+      html += '<tr><td class="name">' + esc(b.name) + '</td>' +
+        '<td class="num">' + fmt(b.before, 1) + '</td><td class="num">' + fmt(b.after, 1) + '</td>' +
+        '<td><span class="tag ' + (ok ? 'ok' : 'warn') + '">' + (ok ? '平衡' : '仍有差异') + '</span></td></tr>';
+    });
+    html += '</tbody></table></div>';
+    html += '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+      '<div style="padding:12px 16px 4px"><b style="font-size:12.5px">匹配样本上的 DID</b></div>' +
+      didCoefTable(out.did.res, 'DID 处理效应') + '</div>';
+    html += '<div class="note" style="padding:12px 18px">倾向得分由政策前基期的 Logit 模型估计（协变量：' +
+      esc(d.controlNames.join('、')) + '）。匹配后有 ' + out.nUnmatched + ' 个处理组个体落在卡尺外，未进入估计；' +
+      '若平衡性仍有明显偏差，可放宽卡尺或更换匹配比例。</div>';
+    html += didCode([
+      '* 计量工坊 MetriLab 自动生成',
+      'psmatch2 ' + (d.type === 'staggered' ? d.firstV : d.treatV) + ' ' + d.controlNames.join(' ') +
+      ', outcome(' + d.yName + ') neighbor(' + out.k + ') caliper(' + out.caliper + ')',
+      'xtset ' + d.entV + ' ' + d.timeV,
+      'xtreg ' + d.yName + ' did ' + d.controlNames.join(' ') + ' i.' + d.timeV + ', fe' +
+      (d.se === 'cluster' ? ' vce(cluster ' + d.clusterName + ')' : ' vce(robust)')
+    ]);
+    $('#didResult').innerHTML = html;
+    $('#didMeta').textContent = '匹配 ' + out.nMatchedT + ' 对 · DID = ' + fmt(out.did.coef.b, 4);
+  }
+
+  function renderDIDDDD(out, d, sV) {
+    var html = '<div class="card-b"><div class="model-meta">' +
+      didTag('三重差分 DDD', 'solid') + didTag('分组变量 ' + esc(sV)) +
+      didTag(d.se === 'cluster' ? '聚类标准误（' + d.clusterName + '）' : '稳健标准误') +
+      didTag('N = ' + out.res.n) + '</div>' +
+      '<div class="grid-4" style="margin-top:12px">' +
+      '<div class="stat-card"><div class="lab">DDD 三重交互</div><div class="val">' + fmt(out.triple.b, 4) +
+      '</div><div class="sub">p = ' + fmt(out.triple.p, 3) + '</div></div>' +
+      '<div class="stat-card"><div class="lab">DID（基准组）</div><div class="val">' + (out.did ? fmt(out.did.b, 4) : '—') +
+      '</div><div class="sub">' + (out.did ? 'p = ' + fmt(out.did.p, 3) : '') + '</div></div>' +
+      '<div class="stat-card"><div class="lab">观测数</div><div class="val">' + out.res.n + '</div><div class="sub">组内 R² ' + fmt(out.res.r2, 3) + '</div></div>' +
+      '<div class="stat-card"><div class="lab">分组</div><div class="val">' + esc(sV) + '</div><div class="sub">0/1 第三维</div></div>' +
+      '</div></div>';
+    html += '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+      didCoefTable(out.res, 'DDD 三重交互') + '</div>' +
+      '<div class="note" style="padding:12px 18px">三重交互项衡量「处理组相对对照组」的政策效应在第三维分组间的差异。' +
+      '它允许两组存在不同的时间趋势，但要求同一分组内的处理组与对照组满足平行趋势。</div>';
+    html += didCode([
+      '* 计量工坊 MetriLab 自动生成',
+      'gen did = ' + (d.type === 'staggered' ? '(' + d.timeV + '>=' + d.firstV + ')' : d.treatV + '*' + d.postV),
+      'gen ddd = did*' + sV,
+      'xtset ' + d.entV + ' ' + d.timeV,
+      'xtreg ' + d.yName + ' did ddd ' + d.controlNames.join(' ') + ' i.' + d.timeV + ', fe' +
+      (d.se === 'cluster' ? ' vce(cluster ' + d.clusterName + ')' : ' vce(robust)')
+    ]);
+    $('#didResult').innerHTML = html;
+    $('#didMeta').textContent = 'DDD = ' + fmt(out.triple.b, 4) + '（p = ' + fmt(out.triple.p, 3) + '）';
+  }
+
+  function renderDIDPlacebo(out, d) {
+    var pass = out.p < 0.1;
+    var html = '<div class="card-b"><div class="model-meta">' +
+      didTag('置换检验', 'solid') + didTag('有效置换 ' + out.B + ' 次') +
+      didTag('实际系数 ' + fmt(out.actual, 4)) + '</div>' +
+      '<div class="grid-4" style="margin-top:12px">' +
+      '<div class="stat-card"><div class="lab">实际 DID 系数</div><div class="val">' + fmt(out.actual, 4) + '</div><div class="sub">真实处理分配</div></div>' +
+      '<div class="stat-card"><div class="lab">置换次数</div><div class="val">' + out.B + '</div><div class="sub">随机重排处理</div></div>' +
+      '<div class="stat-card"><div class="lab">经验 p 值</div><div class="val">' + fmt(out.p, 3) + '</div><div class="sub">' +
+      (pass ? '通过：真实效应少见' : '未通过：效应可由随机产生') + '</div></div>' +
+      '<div class="stat-card"><div class="lab">判读</div><div class="val" style="font-size:15px">' +
+      (pass ? '安慰剂通过' : '安慰剂未通过') + '</div><div class="sub">阈值 0.10</div></div>' +
+      '</div></div>';
+    if (out.draws.length && typeof MLRobust !== 'undefined') {
+      html += '<div class="card-b" style="border-top:1px solid var(--rule-2)"><div class="chart-box" style="padding:0">' +
+        MLRobust.histSvg(out.draws, out.actual, '随机分配处理后的 DID 系数分布（经验 p = ' + fmt(out.p, 3) + '）') +
+        '</div></div>';
+    }
+    html += '<div class="note" style="padding:12px 18px">把处理分配在个体之间随机重排（保留处理个体数量与政策年份分布），' +
+      '每次重新估计 DID。若实际系数落在置换分布的尾部（经验 p 小于 0.1），说明结果不太可能由随机的处理分配产生。</div>';
+    $('#didResult').innerHTML = html;
+    $('#didMeta').textContent = '经验 p = ' + fmt(out.p, 3) + '（' + out.B + ' 次置换）';
+  }
+
+  function setDIDType(t) {
+    didType = t;
+    $$('#didTypeSeg button').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-dt') === t);
+    });
+    $('#didTreatField').style.display = (t === 'staggered' || t === 'continuous') ? 'none' : 'block';
+    $('#didPostField').style.display = t === 'staggered' ? 'none' : 'block';
+    $('#didFirstField').style.display = t === 'staggered' ? 'block' : 'none';
+    $('#didIntField').style.display = t === 'continuous' ? 'block' : 'none';
+    renderDIDStats();
+  }
+  function setDIDMode(m) {
+    didMode = m;
+    $$('#didModeSeg button').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-did') === m);
+    });
+    $('#didTitle').textContent = didTitles[m];
+    $('#didHint').textContent = didHints[m];
+    $('#didWinField').style.display = (m === 'event' || m === 'parallel' || m === 'stagger') ? 'block' : 'none';
+    $('#didSField').style.display = m === 'ddd' ? 'block' : 'none';
+    $('#didPsmField').style.display = m === 'psm' ? 'block' : 'none';
+    $('#didBootField').style.display = (m === 'stagger' || m === 'placebo') ? 'block' : 'none';
+    $('#didMeta').textContent = '尚未运行';
+    $('#didResult').innerHTML = '<div class="note" style="padding:16px 18px">' + didHints[m] + '</div>';
+  }
+
   /* ================= 诊断 ================= */
   function renderDiag(m) {
     var grid = $('#testGrid'), vifWrap = $('#vifWrap');
+    resetRobust();
+    resetBoot();
     if (!m) {
       grid.innerHTML = '';
       vifWrap.innerHTML = '<div class="empty" style="border:none;background:transparent"><p>运行回归后显示。</p></div>';
       $('#residPlot').innerHTML = '';
       $('#histPlot').innerHTML = '';
+      renderExtTests(null);
       return;
     }
     var r = m.res;
@@ -1282,6 +2185,460 @@
     $('#residPlot').innerHTML = scatterSvg(r.fitted, r.resid);
     $('#histPlot').innerHTML = histSvg(r.resid);
     $('#diagSampleInfo') && ($('#diagSampleInfo').textContent = 'N=' + r.n);
+    renderExtTests(m);
+  }
+
+  /* ================= 扩展检验 ================= */
+  function renderExtTests(m) {
+    var wrap = $('#extTestWrap');
+    if (!wrap) return;
+    var meta = $('#extTestMeta');
+    if (!m) {
+      wrap.innerHTML = '<div class="note" style="padding:16px 18px">运行回归后自动给出 Hausman、RESET、DWH、序列相关、截面相关与面板单位根检验。</div>';
+      if (meta) meta.textContent = '面板与内生性';
+      return;
+    }
+    var r = m.res, rows = [];
+    var linear = r.type === 'ols' || r.type === 'fe' || r.type === 'iv';
+    if (!linear) {
+      wrap.innerHTML = '<div class="note" style="padding:16px 18px">当前为' + esc(estTitle(m)) +
+        '，RESET、Hausman、面板单位根等线性模型专用检验不适用；离散选择模型请参考对数似然、AIC 与平均边际效应。</div>';
+      if (meta) meta.textContent = '不适用';
+      return;
+    }
+    var yv = r.fitted.map(function (f, i) { return f + r.resid[i]; });
+    var hasPanel = m.idx && m.idx.length === r.n && m.feEntity;
+    function push(name, stat, df, p, note) {
+      var ok = stat != null && isFinite(stat);
+      rows.push({ name: name, stat: ok ? stat : NaN, df: df || '', p: ok ? p : NaN, note: note || '', ok: ok });
+    }
+    var fo = MLEcon.fOverall(r);
+    if (fo) push('F 整体显著性', fo.stat, fo.df1 + ', ' + fo.df2, fo.p, fo.p < 0.05 ? '模型整体显著' : '整体不显著');
+    try {
+      if (r.design && r.design.length === r.n) {
+        var rs = MLEcon.resetTest(r, yv);
+        push('RESET 设定检验', rs.stat, rs.df1 + ', ' + rs.df2, rs.p, rs.p < 0.1 ? '存在遗漏非线性项' : '设定基本合理');
+      }
+    } catch (e) { /* 忽略 */ }
+    if (m.idx && (r.type === 'ols' || r.type === 'fe') && m.feEntity) {
+      try {
+        var kn = (m.xs || []).concat(m.cs || []);
+        var kd = kn.map(function (v) { return pick(v, m.idx); });
+        if (kd.length && kn.length === kd.length) {
+          var grp = pick(m.feEntity, m.idx).map(String);
+          var feRes = MLStats.regress({ y: yv, xcols: kd, xnames: kn, fe: [{ name: m.feEntity, groups: grp }], se: 'ols' });
+          var reRes = MLEcon.re({ y: yv, xcols: kd, xnames: kn, fe: [{ name: m.feEntity, groups: grp }], se: 'ols' });
+          var h = MLEcon.hausman(feRes, reRes);
+          push('Hausman（FE vs RE）', h.stat, h.df, h.p, h.note || (h.p < 0.1 ? '应选择固定效应' : '随机效应亦可接受'));
+        }
+      } catch (e2) {
+        push('Hausman（FE vs RE）', NaN, '', NaN, e2.message || '无法计算');
+      }
+    }
+    if (m.est === 'iv' && m.idx && m.endog.length && m.idx.length === r.n) {
+      try {
+        var exogC = m.cs.map(function (v) { return pick(v, m.idx); });
+        var endogC = m.endog.map(function (v) { return pick(v, m.idx); });
+        var instC = m.inst.map(function (v) { return pick(v, m.idx); });
+        var d = MLEcon.dwhTest(yv, exogC, m.cs, endogC, m.endog, instC);
+        push('DWH 内生性检验', d.stat, d.df1 + ', ' + d.df2, d.p, d.p < 0.1 ? '存在内生性，IV 有必要' : '未检出内生性');
+      } catch (e3) { /* 忽略 */ }
+    }
+    if (hasPanel && m.feTime) {
+      var g = pick(m.feEntity, m.idx), tm = pick(m.feTime, m.idx).map(Number);
+      try {
+        var cd = MLEcon.pesaranCD(r.resid, g, tm);
+        if (cd) push('Pesaran CD 截面相关', cd.stat, 'N=' + cd.N + ', T=' + cd.T, cd.p, cd.p < 0.1 ? '存在截面相关' : '截面近似独立');
+      } catch (e4) { /* 忽略 */ }
+      try {
+        var ar = MLEcon.wooldridgeAR(r.resid, g, tm);
+        if (ar) push('Wooldridge 序列相关', ar.stat, 't(' + ar.df + ')', ar.p, ar.p < 0.1 ? '存在一阶序列相关' : '无一阶序列相关');
+      } catch (e5) { /* 忽略 */ }
+      try {
+        var fa = MLEcon.fisherADF(yv, g, tm, 1);
+        if (fa) push('Fisher-ADF 面板单位根', fa.stat, 'χ²(' + fa.df + ')', fa.p, fa.p < 0.1 ? '拒绝单位根（平稳）' : '不能拒绝单位根');
+      } catch (e6) { /* 忽略 */ }
+    }
+    if (!rows.length) {
+      wrap.innerHTML = '<div class="note" style="padding:16px 18px">当前设定无法执行扩展检验，请在数据页指定个体与时间变量。</div>';
+      return;
+    }
+    if (meta) meta.textContent = rows.length + ' 项检验';
+    var html = '<table class="tbl"><thead><tr><th>检验</th><th class="num">统计量</th><th class="num">自由度</th><th class="num">p 值</th><th>判读</th></tr></thead><tbody>';
+    rows.forEach(function (x) {
+      var pv = x.ok ? (x.p < 0.001 ? '<0.001' : fmt(x.p, 3)) : '—';
+      html += '<tr><td class="name">' + esc(x.name) + '</td><td class="num">' + (x.ok ? fmt(x.stat, 3) : '—') +
+        '</td><td class="num">' + esc(String(x.df)) + '</td><td class="num">' + pv +
+        '</td><td><span class="tag ' + (x.ok ? (x.p < 0.1 ? 'warn' : 'ok') : '') + '">' + esc(x.note) + '</span></td></tr>';
+    });
+    html += '</tbody></table>';
+    wrap.innerHTML = html;
+  }
+
+  /* ================= 稳健性检验 ================= */
+  var ROBUST_TIP = '针对当前模型自动跑：缩尾 1%、剔除影响点、核心变量滞后一期、去控制变量、替换标准误、更换聚类层级、剔除首尾年份，并给出 Bootstrap 标准误与安慰剂检验。支持 OLS 与固定效应模型。';
+  function resetRobust() {
+    var w = $('#robustWrap'), meta = $('#robustMeta');
+    if (!w) return;
+    w.innerHTML = '<div class="note" style="padding:16px 18px">' + ROBUST_TIP + '</div>';
+    if (meta) meta.textContent = '自动变体对比';
+  }
+  function seqN(n) { var a = []; for (var i = 0; i < n; i++) a.push(i); return a; }
+
+  function runRobustness() {
+    var m = currentDiagModel();
+    if (!m || !m.res) return toast('请先运行一个模型', true);
+    if (m.res.type !== 'ols' && m.res.type !== 'fe') return toast('稳健性检验目前支持 OLS 与固定效应模型', true);
+    if (!m.idx || !m.idx.length) return toast('该模型缺少样本索引，请重新运行回归', true);
+    var xs = m.xs || [];
+    if (!xs.length) return toast('缺少核心解释变量', true);
+    var wrap = $('#robustWrap'), meta = $('#robustMeta');
+    wrap.innerHTML = '<div class="note" style="padding:16px 18px">正在计算：变体回归、Bootstrap 与安慰剂检验…</div>';
+    if (meta) meta.textContent = '计算中';
+    setTimeout(function () {
+      try {
+        var out = computeRobust(m);
+        wrap.innerHTML = out.html;
+        if (meta) meta.textContent = out.caption;
+      } catch (e) {
+        wrap.innerHTML = '<div class="note" style="padding:16px 18px">' + esc(e.message || '稳健性检验失败') + '</div>';
+        if (meta) meta.textContent = '无法完成';
+      }
+    }, 60);
+  }
+
+  function computeRobust(m) {
+    var r = m.res, xs = m.xs || [], cs = m.cs || [];
+    var coreName = xs[0], xNames = xs.concat(cs);
+    var y0 = pick(m.y, m.idx);
+    var cols0 = xNames.map(function (v) { return pick(v, m.idx); });
+    var ent = m.feEntity ? pick(m.feEntity, m.idx) : null;
+    var tim = m.feTime ? pick(m.feTime, m.idx).map(Number) : null;
+    var clu = (m.se === 'cluster' && m.cluster) ? pick(m.cluster, m.idx) : null;
+    var n = y0.length, i;
+    var isFE = m.feMode === 'entity' || m.feMode === 'twoway';
+
+    function fit(y, xc, kn, keep, seOpt, cluOpt) {
+      keep = keep || seqN(n);
+      var fe = [];
+      if (isFE && ent) {
+        fe.push({ name: m.feEntity, groups: keep.map(function (k) { return String(ent[k]); }) });
+        if (m.feMode === 'twoway' && tim) {
+          fe.push({ name: m.feTime, groups: keep.map(function (k) { return String(tim[k]); }) });
+        }
+      }
+      var seUse = seOpt || m.se, cl = null;
+      if (seUse === 'cluster') {
+        var src = cluOpt || clu;
+        if (src) cl = keep.map(function (k) { return src[k]; });
+        else seUse = 'hc1';
+      }
+      return MLStats.regress({
+        y: keep.map(function (k) { return y[k]; }),
+        xcols: xc.map(function (c) { return keep.map(function (k) { return c[k]; }); }),
+        xnames: kn, fe: fe, se: seUse, cluster: cl,
+        clusterName: m.cluster || m.feEntity || '个体'
+      });
+    }
+    function core(res) {
+      if (!res) return null;
+      for (var j = 0; j < res.coefs.length; j++) if (res.coefs[j].name === coreName) return res.coefs[j];
+      return null;
+    }
+    var rows = [];
+    function addRow(label, res, note) {
+      var c = core(res);
+      if (!c) return;
+      rows.push({ label: label, b: c.b, se: c.se, p: c.p, lo: c.lo, hi: c.hi, n: res.n, note: note || '' });
+    }
+    var baseC = core(r);
+    if (!baseC) throw new Error('基准模型中没有找到核心解释变量 ' + coreName);
+    rows.push({
+      label: '基准模型（' + estTitle(m) + '）', b: baseC.b, se: baseC.se, p: baseC.p,
+      lo: baseC.lo, hi: baseC.hi, n: r.n, note: '', base: true
+    });
+
+    // 1 缩尾 1%
+    addRow('缩尾 1%', fit(
+      MLRobust.winsor(y0, 0.01),
+      cols0.map(function (c) { return MLRobust.winsor(c, 0.01); }), xNames),
+      '极端值敏感性');
+
+    // 2 剔除影响点
+    var zs = y0.map(function (_, k) { return Math.abs(r.resid[k] / (r.sigma || 1)); });
+    var keepOut = seqN(n).filter(function (k) { return zs[k] <= 3; });
+    var outNote = '|标准化残差|>3';
+    if (keepOut.length === n || keepOut.length < n * 0.8) {
+      var srtZ = zs.slice().sort(function (a, b) { return a - b; });
+      var cutZ = MLRobust.quantile(srtZ, 0.99);
+      keepOut = seqN(n).filter(function (k) { return zs[k] <= cutZ; });
+      outNote = '剔除 |z| 最大的 1%';
+    }
+    if (keepOut.length < n && keepOut.length > 30) {
+      addRow('剔除影响点（N=' + keepOut.length + '）', fit(y0, cols0, xNames, keepOut), outNote);
+    }
+
+    // 3 核心解释变量滞后一期
+    if (ent && tim) {
+      var lag = MLRobust.lagPanel(cols0[0], ent, tim);
+      var keepLag = seqN(n).filter(function (k) { return isFinite(lag[k]); });
+      if (keepLag.length > 30) {
+        var cx = cols0.map(function (c) { return c.slice(); });
+        cx[0] = lag;
+        addRow('核心解释变量滞后一期', fit(y0, cx, xNames, keepLag), '缓解反向因果');
+      }
+    }
+
+    // 4 去控制变量
+    if (cs.length) addRow('仅保留核心解释变量', fit(y0, [cols0[0]], [coreName]), '控制变量敏感性');
+
+    // 5 替换标准误
+    if (m.se !== 'hc1' && m.se !== 'hc3') {
+      addRow('异方差稳健标准误（HC1）', fit(y0, cols0, xNames, null, 'hc1'), '仅标准误变化');
+    }
+    if (clu && ent && String(m.cluster) !== String(m.feEntity)) {
+      addRow('聚类到个体层级（' + m.feEntity + '）', fit(y0, cols0, xNames, null, 'cluster', ent), '更保守的聚类');
+    }
+
+    // 6 剔除首尾年份
+    if (tim) {
+      var uniq = {};
+      tim.forEach(function (t) { uniq[t] = 1; });
+      var tk = Object.keys(uniq).map(Number).sort(function (a, b) { return a - b; });
+      if (tk.length >= 4) {
+        var ylo = tk[0], yhi = tk[tk.length - 1];
+        var keepT = seqN(n).filter(function (k) { return tim[k] > ylo && tim[k] < yhi; });
+        if (keepT.length > 50) {
+          addRow('剔除首尾年份（' + ylo + '、' + yhi + '）', fit(y0, cols0, xNames, keepT), '样本期敏感性');
+        }
+      }
+    }
+
+    // 7 Bootstrap 标准误（面板或聚类时按个体重抽样）
+    var draws = [], B = 200;
+    var rand = MLRobust.rng(20261217);
+    var bootSrc = clu || (isFE && ent ? ent.map(String) : null);
+    if (bootSrc) {
+      var buckets = {}, keys = [];
+      for (i = 0; i < n; i++) {
+        var g = bootSrc[i];
+        if (!buckets[g]) { buckets[g] = []; keys.push(g); }
+        buckets[g].push(i);
+      }
+      for (var b = 0; b < B; b++) {
+        var keep = [];
+        for (var s = 0; s < keys.length; s++) {
+          keep = keep.concat(buckets[keys[Math.floor(rand() * keys.length)]]);
+        }
+        var bc = core(fit(y0, cols0, xNames, keep));
+        if (bc && isFinite(bc.b)) draws.push(bc.b);
+      }
+    } else {
+      for (var b2 = 0; b2 < B; b2++) {
+        var keepR = [];
+        for (var s2 = 0; s2 < n; s2++) keepR.push(Math.floor(rand() * n));
+        var bc2 = core(fit(y0, cols0, xNames, keepR));
+        if (bc2 && isFinite(bc2.b)) draws.push(bc2.b);
+      }
+    }
+    if (draws.length >= 50) {
+      var bse = MLRobust.sd(draws);
+      var srtB = draws.slice().sort(function (a, b) { return a - b; });
+      var loB = MLRobust.quantile(srtB, 0.025), hiB = MLRobust.quantile(srtB, 0.975);
+      rows.push({
+        label: 'Bootstrap 标准误（B=' + draws.length + '）', b: baseC.b, se: bse,
+        p: bse > 0 ? 2 * (1 - MLStats.normCdf(Math.abs(baseC.b / bse))) : NaN,
+        lo: loB, hi: hiB, n: r.n, note: '95% 区间 [' + fmt(loB, 3) + ', ' + fmt(hiB, 3) + ']'
+      });
+    }
+
+    // 8 安慰剂检验：打乱核心解释变量
+    var R = 250, perm = [], rand2 = MLRobust.rng(8848);
+    for (var rr = 0; rr < R; rr++) {
+      var cx2 = cols0.map(function (c) { return c.slice(); });
+      cx2[0] = MLRobust.shuffle(cols0[0], rand2);
+      var pc = core(fit(y0, cx2, xNames));
+      if (pc && isFinite(pc.b)) perm.push(pc.b);
+    }
+    var pEmp = NaN;
+    if (perm.length) {
+      var cnt = 0;
+      for (i = 0; i < perm.length; i++) if (Math.abs(perm[i]) >= Math.abs(baseC.b)) cnt++;
+      pEmp = (cnt + 1) / (perm.length + 1);
+    }
+
+    var baseSign = baseC.b > 0;
+    var html = '<table class="tbl"><thead><tr><th>检验</th><th class="num">' + esc(coreName) +
+      ' 系数</th><th class="num">标准误</th><th class="num">p 值</th><th class="num">N</th><th>判读</th></tr></thead><tbody>';
+    rows.forEach(function (x) {
+      var verdict = '基准', cls = 'ok';
+      if (!x.base) {
+        if (!isFinite(x.b)) { verdict = '无法估计'; cls = ''; }
+        else if ((x.b > 0) !== baseSign) { verdict = '方向反转'; cls = 'bad'; }
+        else if (x.p < 0.1) { verdict = '方向一致且显著'; cls = 'ok'; }
+        else { verdict = '方向一致但不显著'; cls = 'warn'; }
+      }
+      var noteTail = (!x.base && x.note) ? x.note : '';
+      html += '<tr><td class="name">' + esc(x.label) + '</td>' +
+        '<td class="num"><b>' + fmt(x.b, 4) + '</b></td>' +
+        '<td class="num">' + fmt(x.se, 4) + '</td>' +
+        '<td class="num">' + (isFinite(x.p) ? (x.p < 0.001 ? '<0.001' : fmt(x.p, 3)) : '—') + '</td>' +
+        '<td class="num">' + x.n + '</td>' +
+        '<td><span class="tag ' + cls + '">' + esc(verdict) + '</span>' +
+        (noteTail ? ' <span class="meta">' + esc(noteTail) + '</span>' : '') + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    html += '<div class="card-b" style="border-top:1px solid var(--rule-2)"><div class="chart-box" style="padding:0">' +
+      MLRobust.forestSvg(rows.map(function (x) {
+        return { label: esc(x.label), b: x.b, lo: x.lo, hi: x.hi, base: !!x.base };
+      }), '核心解释变量系数的稳定性（点估计与 95% 区间）') + '</div></div>';
+    if (perm.length) {
+      html += '<div class="card-b" style="border-top:1px solid var(--rule-2)">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+        '<b style="font-size:12.5px">安慰剂检验</b><span class="meta">' + perm.length + ' 次随机置换</span></div>' +
+        '<div class="note" style="margin-bottom:8px">把核心解释变量在样本内随机打乱后重新估计。若实际系数明显落在置换分布之外（经验 p 值小于 0.1），说明结果不太可能由随机因素造成。</div>' +
+        '<div class="chart-box" style="padding:0">' +
+        MLRobust.histSvg(perm, baseC.b, '置换系数分布（经验 p = ' + fmt(pEmp, 3) + '）') + '</div></div>';
+    }
+    var sig = pEmp < 0.1 ? '安慰剂通过' : '安慰剂未通过';
+    return { html: html, caption: rows.length + ' 项变体 · ' + sig + '（p=' + fmt(pEmp, 3) + '）' };
+  }
+
+  /* ================= Bootstrap 检验 ================= */
+  var BOOT_TIP = '对当前模型重抽样重估，给出每个系数的 Bootstrap 标准误、百分位 95% 置信区间与经验 p 值，并画出核心解释变量的系数分布。支持 OLS 与固定效应模型。';
+  function resetBoot() {
+    var w = $('#bootWrap');
+    if (!w) return;
+    w.innerHTML = '<div class="note" style="padding:16px 18px">' + BOOT_TIP + '</div>';
+    var meta = $('#bootMeta');
+    if (meta) meta.textContent = '系数分布与置信区间';
+  }
+
+  function runBootstrap() {
+    var m = currentDiagModel();
+    if (!m || !m.res) return toast('请先运行一个模型', true);
+    if (m.res.type !== 'ols' && m.res.type !== 'fe') return toast('Bootstrap 检验支持 OLS 与固定效应模型', true);
+    if (!m.idx || !m.idx.length) return toast('该模型缺少样本索引，请重新运行回归', true);
+    var B = parseInt($('#bootB').value, 10) || 500;
+    var wrap = $('#bootWrap'), meta = $('#bootMeta');
+    wrap.innerHTML = '<div class="note" style="padding:16px 18px">正在进行 ' + B + ' 次重抽样估计…</div>';
+    if (meta) meta.textContent = '计算中';
+    setTimeout(function () {
+      try {
+        var out = computeBootstrap(m, B, $('#bootUnit').value);
+        wrap.innerHTML = out.html;
+        if (meta) meta.textContent = out.caption;
+      } catch (e) {
+        wrap.innerHTML = '<div class="note" style="padding:16px 18px">' + esc(e.message || 'Bootstrap 失败') + '</div>';
+        if (meta) meta.textContent = '无法完成';
+      }
+    }, 60);
+  }
+
+  function computeBootstrap(m, B, unit) {
+    var r = m.res;
+    var xs = m.xs || [], cs = m.cs || [], names = xs.concat(cs);
+    var yv = pick(m.y, m.idx);
+    var cols = names.map(function (v) { return pick(v, m.idx); });
+    var ent = m.feEntity ? pick(m.feEntity, m.idx).map(String) : null;
+    var tim = m.feTime ? pick(m.feTime, m.idx).map(Number) : null;
+    var clu = (m.se === 'cluster' && m.cluster) ? pick(m.cluster, m.idx) : null;
+    var n = yv.length, i;
+    var isFE = m.feMode === 'entity' || m.feMode === 'twoway';
+    var bootSrc = unit === 'row' ? null : (clu || ent);
+    var buckets = null, keys = [];
+    if (bootSrc) {
+      buckets = {};
+      for (i = 0; i < n; i++) {
+        var g = bootSrc[i];
+        if (!buckets[g]) { buckets[g] = []; keys.push(g); }
+        buckets[g].push(i);
+      }
+    }
+    function fit(keep) {
+      var fe = [];
+      if (isFE && ent) {
+        fe.push({ name: m.feEntity, groups: keep.map(function (k) { return ent[k]; }) });
+        if (m.feMode === 'twoway' && tim) {
+          fe.push({ name: m.feTime, groups: keep.map(function (k) { return String(tim[k]); }) });
+        }
+      }
+      var seUse = m.se, cl = null;
+      if (seUse === 'cluster') {
+        if (clu) cl = keep.map(function (k) { return clu[k]; });
+        else seUse = 'hc1';
+      }
+      return MLStats.regress({
+        y: keep.map(function (k) { return yv[k]; }),
+        xcols: cols.map(function (c) { return keep.map(function (k) { return c[k]; }); }),
+        xnames: names, fe: fe, se: seUse, cluster: cl,
+        clusterName: m.cluster || m.feEntity || '个体'
+      });
+    }
+    var draws = {}, valid = 0;
+    var rand = MLRobust.rng(20260601);
+    for (var b = 0; b < B; b++) {
+      var keep = [];
+      if (buckets) {
+        for (var s = 0; s < keys.length; s++) {
+          keep = keep.concat(buckets[keys[Math.floor(rand() * keys.length)]]);
+        }
+      } else {
+        for (var s2 = 0; s2 < n; s2++) keep.push(Math.floor(rand() * n));
+      }
+      var res;
+      try { res = fit(keep); } catch (e) { continue; }
+      valid++;
+      for (var c = 0; c < res.coefs.length; c++) {
+        var nm = res.coefs[c].name;
+        (draws[nm] = draws[nm] || []).push(res.coefs[c].b);
+      }
+    }
+    if (valid < 20) throw new Error('有效重抽样仅 ' + valid + ' 次，样本可能过小或存在大量奇异解');
+
+    var rows = [];
+    r.coefs.forEach(function (c) {
+      var d = draws[c.name] || [];
+      if (d.length < 20) return;
+      var srt = d.slice().sort(function (a, b) { return a - b; });
+      var below = 0;
+      for (i = 0; i < srt.length; i++) if (srt[i] <= 0) below++;
+      var pBoot = Math.min(1, 2 * Math.min(below / srt.length, 1 - below / srt.length));
+      rows.push({
+        name: c.name, b: c.b, se: MLRobust.sd(d),
+        lo: MLRobust.quantile(srt, 0.025), hi: MLRobust.quantile(srt, 0.975),
+        p: pBoot, bias: MLRobust.mean(d) - c.b
+      });
+    });
+    var coreName = xs.length ? xs[0] : (r.coefs[0] && r.coefs[0].name);
+    var core = draws[coreName] || [];
+
+    var html = '<div class="note" style="padding:12px 18px 8px">有效重抽样 ' + valid + ' 次 · ' +
+      (buckets ? (clu ? '按聚类变量 ' + esc(m.cluster) + ' 整群重抽样' : '按个体 ' + esc(m.feEntity) + ' 整群重抽样') : '按观测行重抽样') +
+      ' · 百分位法（2.5% / 97.5%）</div>';
+    html += '<table class="tbl"><thead><tr><th>变量</th><th class="num">系数</th>' +
+      '<th class="num">Bootstrap 标准误</th><th class="num">95% 百分位区间</th>' +
+      '<th class="num">经验 p</th><th>判读</th></tr></thead><tbody>';
+    rows.forEach(function (x) {
+      var sig = x.lo > 0 || x.hi < 0;
+      html += '<tr><td class="name">' + esc(x.name) + '</td><td class="num"><b>' + fmt(x.b, 4) + '</b></td>' +
+        '<td class="num">' + fmt(x.se, 4) + '</td><td class="num">[' + fmt(x.lo, 3) + ', ' + fmt(x.hi, 3) + ']</td>' +
+        '<td class="num">' + (x.p < 0.001 ? '<0.001' : fmt(x.p, 3)) + '</td>' +
+        '<td><span class="tag ' + (sig ? 'ok' : 'warn') + '">' + (sig ? '区间不含 0' : '区间含 0') + '</span></td></tr>';
+    });
+    html += '</tbody></table>';
+    if (core.length >= 20) {
+      var c0 = null;
+      for (i = 0; i < r.coefs.length; i++) if (r.coefs[i].name === coreName) c0 = r.coefs[i];
+      html += '<div class="card-b" style="border-top:1px solid var(--rule-2)"><div class="chart-box" style="padding:0">' +
+        MLRobust.histSvg(core, c0 ? c0.b : NaN,
+          esc(coreName) + ' 的 Bootstrap 系数分布（有效 ' + core.length + ' 次）') + '</div></div>';
+    }
+    var coreRow = rows.filter(function (x) { return x.name === coreName; })[0];
+    return {
+      html: html,
+      caption: 'B=' + valid + (coreRow ? ' · ' + coreName + ' [' + fmt(coreRow.lo, 3) + ', ' + fmt(coreRow.hi, 3) + ']' : '')
+    };
   }
 
   /* ================= SVG 图 ================= */
@@ -1431,6 +2788,16 @@
         })
       });
     });
+    if (models.some(function (m) { return m.res.spatial; })) {
+      rows.push({
+        kind: 'stat', label: '空间参数',
+        cells: models.map(function (m) {
+          var s = m.res.spatial;
+          if (!s || !isFinite(s.value)) return '';
+          return s.param + ' = ' + fmt(s.value, digits) + '<br><span class="se">(' + fmt(s.se, digits) + ')</span>';
+        })
+      });
+    }
     if (showFE) {
       rows.push({
         kind: 'stat', label: '个体固定效应',
@@ -1615,6 +2982,7 @@
     var main = $('#' + id + ' .main');
     if (main) main.scrollTop = 0;
     if (id === 'p-desc') renderDesc();
+    if (id === 'p-did') renderDIDStats();
     if (id === 'p-diag') renderDiag(currentDiagModel());
     if (id === 'p-export') renderExportPreview();
   }
@@ -1622,6 +2990,355 @@
     var v = $('#diagModel').value;
     if (v === 'current') return S.current;
     return modelById(v) || S.current;
+  }
+
+  /* ================= 空间计量 ================= */
+  var spX = null, spC = null, spState = null;
+
+  function refreshSpatialSelects() {
+    fillSelect('#spY', null, true);
+    fillSelect('#spLat', null, true);
+    fillSelect('#spLon', null, true);
+    if (!S.data) return;
+    var nums = S.data.cols.filter(function (c) { return c.type === 'num'; }).map(function (c) { return c.name; });
+    var pickName = function (keys) {
+      for (var i = 0; i < keys.length; i++) {
+        for (var j = 0; j < nums.length; j++) {
+          if (nums[j].toLowerCase().indexOf(keys[i]) >= 0) return nums[j];
+        }
+      }
+      return '';
+    };
+    var latN = pickName(['latitude', 'lat', 'wd']);
+    var lonN = pickName(['longitude', 'lon', 'lng', 'jd']);
+    if (!$('#spLat').value && latN) $('#spLat').value = latN;
+    if (!$('#spLon').value && lonN) $('#spLon').value = lonN;
+    if (!$('#spY').value) {
+      var yc = nums.filter(function (n) { return !/^(year|id|code|lat|lon|lng|latitude|longitude)$/i.test(n); });
+      if (yc.length) $('#spY').value = yc[0];
+    }
+  }
+
+  function spatialSample() {
+    if (!S.data) { toast('请先导入数据', true); return null; }
+    var y = $('#spY').value, xs = spX.get(), cs = spC.get();
+    var latV = $('#spLat').value, lonV = $('#spLon').value;
+    if (!y) { toast('请选择因变量', true); return null; }
+    if (!xs.length) { toast('请选择核心解释变量', true); return null; }
+    if (!latV || !lonV) { toast('请选择纬度与经度变量', true); return null; }
+    var entV = $('#feEntity').value, timeV = $('#feTime').value;
+    var isPanel = !!(entV && timeV);
+    var need = [y, latV, lonV].concat(xs, cs);
+    if (isPanel) need = need.concat([entV, timeV]);
+    var idx = completeIdx(need);
+    if (idx.length < 15) { toast('有效样本不足 15（N=' + idx.length + '）', true); return null; }
+    var lat = pick(latV, idx), lon = pick(lonV, idx);
+    var bad = 0;
+    for (var i = 0; i < lat.length; i++) if (Math.abs(lat[i]) > 90 || Math.abs(lon[i]) > 180) bad++;
+    if (bad) { toast('经纬度超出合法范围（' + bad + ' 行），请检查变量选择', true); return null; }
+    var W = MLSpatial.build({
+      lat: lat, lon: lon,
+      ent: isPanel ? pick(entV, idx) : null,
+      time: isPanel ? pick(timeV, idx) : null,
+      type: $('#spWType').value,
+      k: parseInt($('#spK').value, 10) || 5,
+      threshold: parseFloat($('#spBand').value) || 300,
+      rowStd: $('#spRowStd').checked
+    });
+    try {
+      var yv = pick(y, idx);
+      var mo = MLSpatial.moran(yv, W, 499);
+      W.yMean = MLStats.mean(yv);
+      return { y: y, xs: xs, cs: cs, idx: idx, W: W, entV: entV, timeV: timeV, isPanel: isPanel, moran: mo };
+    } catch (e) {
+      return { y: y, xs: xs, cs: cs, idx: idx, W: W, entV: entV, timeV: timeV, isPanel: isPanel, moran: null };
+    }
+  }
+  function spatialDesign(sm, withConst) {
+    var X = [];
+    for (var i = 0; i < sm.idx.length; i++) {
+      var row = withConst ? [1] : [];
+      for (var j = 0; j < sm.xs.length; j++) row.push(colByName(sm.xs[j]).values[sm.idx[i]]);
+      for (var c = 0; c < sm.cs.length; c++) row.push(colByName(sm.cs[c]).values[sm.idx[i]]);
+      X.push(row);
+    }
+    return X;
+  }
+  function groupDemean(vals, groups) {
+    var sum = {}, cnt = {};
+    for (var i = 0; i < vals.length; i++) {
+      var g = groups[i];
+      sum[g] = (sum[g] || 0) + vals[i];
+      cnt[g] = (cnt[g] || 0) + 1;
+    }
+    return vals.map(function (v, i) { return v - sum[groups[i]] / cnt[groups[i]]; });
+  }
+  function demeanMatrix(X, groups) {
+    var k = X[0].length, out = X.map(function (r) { return r.slice(); });
+    for (var j = 0; j < k; j++) {
+      var col = groupDemean(X.map(function (r) { return r[j]; }), groups);
+      for (var i = 0; i < X.length; i++) out[i][j] = col[i];
+    }
+    return out;
+  }
+  function wTypeLabel(t) {
+    return t === 'inverse' ? '反距离' : t === 'inverse2' ? '反距离平方' : t === 'knn' ? 'K 近邻' : '距离阈值';
+  }
+
+  function renderWSummary(W) {
+    var inf = W.info;
+    var cells = [
+      { lab: '空间单元', val: inf.Ne, note: W.isPanel ? inf.T + ' 期面板' : '截面' },
+      { lab: '平均邻居', val: inf.avgLinks.toFixed(1), note: W.rowStd ? '行标准化' : '未标准化' },
+      { lab: '最近距离', val: inf.dmin.toFixed(0), note: 'km' },
+      { lab: '最远距离', val: inf.dmax.toFixed(0), note: 'km' }
+    ];
+    $('#spWStats').innerHTML = cells.map(function (c) {
+      return '<div class="card" style="margin:0"><div class="card-b"><div style="font-size:11.5px;color:var(--muted)">' +
+        c.lab + '</div><div style="font-family:var(--mono);font-size:24px;font-weight:700;color:var(--accent-deep);margin:4px 0 2px">' +
+        c.val + '</div><div style="font-size:11px;color:var(--muted)">' + c.note + '</div></div></div>';
+    }).join('');
+    $('#spWMeta').textContent = wTypeLabel(W.type) + ' · ' + W.Ne + ' 单元';
+    var txt = '矩阵类型：' + wTypeLabel(W.type) + '；' + (W.rowStd ? '已行标准化（每行权重和为 1）' : '未标准化') +
+      '；平均每个单元连接 ' + inf.avgLinks.toFixed(2) + ' 个邻居；' +
+      (W.isPanel ? '面板按期内邻接展开，共 ' + W.n + ' 条观测。' : '共 ' + W.n + ' 个截面观测。');
+    $('#spWInfo').innerHTML = '<div class="note">' + txt + '</div>';
+  }
+
+  function moranScatter(v, W) {
+    var n = v.length, m = MLStats.mean(v);
+    var z = v.map(function (x) { return x - m; });
+    var wz = MLSpatial.apply(W, z);
+    var vmax = 0, vw = 0;
+    for (var i = 0; i < n; i++) { vmax = Math.max(vmax, Math.abs(z[i])); vw = Math.max(vw, Math.abs(wz[i])); }
+    vmax = vmax * 1.08 || 1; vw = vw * 1.08 || 1;
+    var Wd = 700, H = 320, padL = 56, padR = 22, padT = 22, padB = 40;
+    function xp(x) { return padL + (x + vmax) / (2 * vmax) * (Wd - padL - padR); }
+    function yp(y) { return H - padB - (y + vw) / (2 * vw) * (H - padT - padB); }
+    var out = '<svg viewBox="0 0 ' + Wd + ' ' + H + '" preserveAspectRatio="xMidYMid meet">';
+    out += '<rect x="' + padL + '" y="' + padT + '" width="' + (Wd - padL - padR) + '" height="' + (H - padT - padB) + '" fill="#FBFDFF" stroke="#E4EDF5"/>';
+    var zeroX = xp(0), zeroY = yp(0);
+    out += '<line x1="' + zeroX + '" y1="' + padT + '" x2="' + zeroX + '" y2="' + (H - padB) + '" stroke="#D8E2EC" stroke-dasharray="4 3"/>';
+    out += '<line x1="' + padL + '" y1="' + zeroY + '" x2="' + (Wd - padR) + '" y2="' + zeroY + '" stroke="#D8E2EC" stroke-dasharray="4 3"/>';
+    for (i = 0; i < n; i++) {
+      out += '<circle cx="' + xp(z[i]).toFixed(1) + '" cy="' + yp(wz[i]).toFixed(1) + '" r="3.2" fill="' +
+        (z[i] * wz[i] >= 0 ? '#1B4F8A' : '#C97F3D') + '" fill-opacity=".62"/>';
+    }
+    // 回归线
+    var sxz = 0, szz = 0;
+    for (i = 0; i < n; i++) { sxz += z[i] * wz[i]; szz += z[i] * z[i]; }
+    var slope = szz > 0 ? sxz / szz : 0;
+    out += '<line x1="' + xp(-vmax) + '" y1="' + yp(-vmax * slope) + '" x2="' + xp(vmax) + '" y2="' + yp(vmax * slope) + '" stroke="#1B4F8A" stroke-width="1.6" stroke-opacity=".55"/>';
+    out += '<text x="' + (padL + 8) + '" y="' + (padT + 16) + '" style="font-size:11px;fill:#7C8CA0">低—高</text>';
+    out += '<text x="' + (Wd - padR - 8) + '" y="' + (padT + 16) + '" text-anchor="end" style="font-size:11px;fill:#7C8CA0">高—高</text>';
+    out += '<text x="' + (padL + 8) + '" y="' + (H - padB - 6) + '" style="font-size:11px;fill:#7C8CA0">低—低</text>';
+    out += '<text x="' + (Wd - padR - 8) + '" y="' + (H - padB - 6) + '" text-anchor="end" style="font-size:11px;fill:#7C8CA0">高—低</text>';
+    out += '<text x="' + (Wd / 2) + '" y="' + (H - 8) + '" text-anchor="middle" style="font-size:11px;fill:#64748B">标准化后的变量值</text>';
+    out += '<text x="14" y="' + (H / 2) + '" transform="rotate(-90 14 ' + (H / 2) + ')" text-anchor="middle" style="font-size:11px;fill:#64748B">空间滞后值 Wz</text>';
+    out += '</svg>';
+    return out;
+  }
+
+  function renderMoran(sm, mo) {
+    if (!mo) {
+      $('#moranStats').innerHTML = '<div class="note">当前因变量缺少变异，无法计算 Moran 指数。</div>';
+      $('#lisaWrap').innerHTML = '';
+      return;
+    }
+    var yv = pick(sm.y, sm.idx);
+    var tagCls = mo.I > 0 ? 'ok' : 'warn';
+    $('#moranStats').innerHTML =
+      '<div class="stat-strip" style="border:none;padding:0 0 6px">' +
+      '<div><div class="lab">Moran\'s I</div><div class="val">' + fmt(mo.I, 4) + '</div></div>' +
+      '<div><div class="lab">E[I]</div><div class="val">' + fmt(mo.E, 4) + '</div></div>' +
+      '<div><div class="lab">z 值</div><div class="val">' + fmt(mo.z, 3) + '</div></div>' +
+      '<div><div class="lab">置换 p 值</div><div class="val">' + fmt(mo.pPerm, 4) + '</div></div>' +
+      '<div><div class="lab">空间单元</div><div class="val">' + mo.n + '</div></div></div>' +
+      '<div class="chart-box" style="padding:0 0 4px">' + moranScatter(yv, sm.W) + '</div>' +
+      '<div class="note">' + (mo.I > 0 ? '存在正向空间自相关：相似地区在空间上集聚。' : '存在负向空间自相关：相邻地区取值相反。') +
+      '置换检验基于 ' + mo.perms + ' 次随机重排。</div>';
+    // 局部 Moran
+    var loc = MLSpatial.localMoran(yv, sm.W, 199);
+    var sorted = loc.slice().sort(function (a, b) { return Math.abs(b.Ii) - Math.abs(a.Ii); }).slice(0, 12);
+    var quadName = { HH: '高—高', LL: '低—低', HL: '高—低', LH: '低—高' };
+    var html = '<div style="padding:10px 18px 12px;display:flex;justify-content:space-between;align-items:center">' +
+      '<b style="font-size:12.5px">局部 Moran（LISA）：|Iᵢ| 最大的 12 个单元</b>' +
+      '<span class="tag">' + mo.n + ' 单元</span></div>' +
+      '<table class="tbl"><thead><tr><th>观测</th><th class="num">Iᵢ</th><th class="num">z 值</th><th class="num">lag</th><th>象限</th><th class="num">p 值</th></tr></thead><tbody>';
+    sorted.forEach(function (x) {
+      var nm = sm.isPanel ? (pick(sm.entV, sm.idx)[x.i] + ' / ' + pick(sm.timeV, sm.idx)[x.i]) :
+        (S.data.cols[0] ? S.data.cols[0].values[sm.idx[x.i]] : x.i);
+      html += '<tr><td class="name">' + esc(String(nm)) + '</td><td class="num">' + fmt(x.Ii, 3) +
+        '</td><td class="num">' + fmt(x.z, 2) + '</td><td class="num">' + fmt(x.lag, 2) +
+        '</td><td>' + (quadName[x.quad] || x.quad) + '</td><td class="num">' + (isFinite(x.p) ? fmt(x.p, 3) : '—') + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    $('#lisaWrap').innerHTML = html;
+  }
+
+  function renderLM(lm) {
+    var rows = [
+      { n: 'LM-lag（空间滞后）', s: lm.lag, note: '滞后项显著' },
+      { n: 'LM-error（空间误差）', s: lm.err, note: '误差项显著' },
+      { n: '稳健 LM-lag', s: lm.rlag, note: '控制误差后仍显著' },
+      { n: '稳健 LM-error', s: lm.rerr, note: '控制滞后后仍显著' }
+    ];
+    var html = '<table class="tbl"><thead><tr><th>检验</th><th class="num">统计量</th><th class="num">p 值</th><th>结论</th></tr></thead><tbody>';
+    rows.forEach(function (r) {
+      var p = r.s.p, na = r.s.na || !isFinite(r.s.stat), sig = !na && p < 0.05;
+      html += '<tr><td class="name">' + r.n + '</td><td class="num">' + (na ? '—' : fmt(r.s.stat, 3)) +
+        '</td><td class="num">' + (na ? '—' : (p < 0.001 ? '<0.001' : fmt(p, 3))) +
+        '</td><td><span class="tag ' + (sig ? 'ok' : '') + '">' +
+        (na ? 'T ≤ D，不适用' : (sig ? '显著，支持空间设定' : '不显著')) + '</span></td></tr>';
+    });
+    html += '</tbody></table><div class="note" style="padding:10px 18px">Anselin（1988）LM 检验基于 OLS 残差；稳健形式用于区分 SAR 与 SEM。</div>';
+    $('#lmWrap').innerHTML = html;
+  }
+
+  function renderSpatialResult() {
+    if (!spState) return;
+    var st = spState, r = st.res, sm = st.sm;
+    var sp = r.spatial || {};
+    var tags = '<div class="model-meta"><span class="tag solid">因变量 ' + esc(sm.y) + '</span>' +
+      '<span class="tag">' + estTitle({ res: r }) + '</span>' +
+      '<span class="tag">' + (st.feOn ? '个体固定效应（' + sm.entV + '）' : '无固定效应') + '</span>' +
+      '<span class="tag">N = ' + r.n + '</span>' +
+      (isFinite(sp.value) ? '<span class="tag">' + sp.param + ' = ' + fmt(sp.value, 4) +
+        '（' + fmt(sp.se, 4) + '）' + (sp.star || '') + '</span>' : '') +
+      '<span class="tag">对数似然 ' + fmt(r.loglik, 2) + '</span></div>';
+    var html = '<div class="card-b">' + tags + '</div>' +
+      '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+      '<table class="tbl"><thead><tr><th>变量</th><th class="num">系数</th><th class="num">标准误</th><th class="num">z 值</th><th class="num">p 值</th></tr></thead><tbody>';
+    r.coefs.forEach(function (c) {
+      html += '<tr><td class="name">' + esc(c.name) + '</td><td class="num"><b>' + fmt(c.b, 4) + '</b>' +
+        starsText(c) + '</td><td class="num">' + fmt(c.se, 4) + '</td><td class="num">' + fmt(c.t, 3) +
+        '</td><td class="num">' + fmt(c.p, 4) + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    if (r.effects && r.effects.length) {
+      html += '<div class="card-b flush" style="border-top:1px solid var(--rule-2)">' +
+        '<div style="padding:10px 18px 6px"><b style="font-size:12.5px">直接、间接与总效应</b>' +
+        '<span class="tag" style="margin-left:8px">基于 (I−ρW)⁻¹ 的偏微分分解</span></div>' +
+        '<table class="tbl"><thead><tr><th>变量</th><th class="num">直接效应</th><th class="num">间接效应</th><th class="num">总效应</th></tr></thead><tbody>';
+      r.effects.forEach(function (e) {
+        html += '<tr><td class="name">' + esc(e.name) + '</td><td class="num">' + fmt(e.direct, 4) +
+          '</td><td class="num">' + fmt(e.indirect, 4) + '</td><td class="num">' + fmt(e.total, 4) + '</td></tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+    html += '<div class="card-b" style="border-top:1px solid var(--rule-2);display:flex;gap:10px;align-items:center">' +
+      '<button class="btn sm primary" id="btnSaveSp">加入导出列表</button>' +
+      '<span class="note" style="margin:0">空间模型可与普通回归模型一起导出三线表。</span></div>';
+    $('#spResult').innerHTML = html;
+    $('#spModelMeta').textContent = (r.type || '').toUpperCase() + ' · N=' + r.n;
+    $('#btnSaveSp').addEventListener('click', saveSpatialModel);
+    // 诊断卡
+    var dh = '';
+    if (st.rm) {
+      dh += '<div style="display:flex;justify-content:space-between;padding:4px 0"><span>残差 Moran\'s I</span>' +
+        '<b style="font-family:var(--mono)">' + fmt(st.rm.I, 4) + '（p=' + fmt(st.rm.pPerm, 3) + '）</b></div>';
+      dh += '<div class="note">' + (st.rm.pPerm < 0.1 ? '残差仍存在空间相关，模型可能遗漏空间结构。' : '残差已无显著空间相关。') + '</div>';
+    }
+    if (st.lr) {
+      dh += '<div style="display:flex;justify-content:space-between;padding:4px 0"><span>LR：SDM vs SAR</span>' +
+        '<b style="font-family:var(--mono)">' + fmt(st.lr.sar.stat, 2) + '（p=' + fmt(st.lr.sar.p, 3) + '）</b></div>';
+      dh += '<div style="display:flex;justify-content:space-between;padding:4px 0"><span>LR：SDM vs SEM</span>' +
+        '<b style="font-family:var(--mono)">' + fmt(st.lr.sem.stat, 2) + '（p=' + fmt(st.lr.sem.p, 3) + '）</b></div>';
+      dh += '<div class="note">LR 显著时 SDM 更合适，否则可退化为 SAR 或 SEM。</div>';
+    }
+    if (!st.lr && (r.type === 'sar' || r.type === 'sem')) {
+      dh += '<div class="note">选择 SDM 后会自动给出与 SAR / SEM 的 LR 检验，用于模型选择。</div>';
+    }
+    if (st.lm) {
+      dh += '<div class="note">LM 检验：LM-lag p=' + fmt(st.lm.lag.p, 3) + '，LM-error p=' + fmt(st.lm.err.p, 3) + '。</div>';
+    }
+    $('#spDiag').innerHTML = dh || '<div class="note">运行后显示。</div>';
+  }
+
+  function saveSpatialModel() {
+    if (!spState) return;
+    var st = spState, sm = st.sm;
+    var m = {
+      id: 'm' + (++S.seq),
+      name: ($('#modelName').value.trim() || '空间模型') + ' · ' + st.model.toUpperCase(),
+      res: st.res, est: 'spatial', y: sm.y, xs: sm.xs, cs: sm.cs,
+      endog: [], inst: [],
+      feMode: st.feOn ? 'entity' : 'none', feEntity: sm.entV, feTime: sm.timeV,
+      se: 'ols', cluster: null, idx: sm.idx, saved: true, created: new Date()
+    };
+    S.models.push(m);
+    S.exportSel.push(m.id);
+    renderModelList(); renderExportList(); renderExportPreview(); renderDiagModelSelect();
+    toast('空间模型已加入导出列表');
+  }
+
+  function runSpatialModel() {
+    if (!S.data) return toast('请先导入数据', true);
+    try {
+      var sm = spatialSample();
+      if (!sm) return;
+      var yv = pick(sm.y, sm.idx);
+      var names = ['常数项'].concat(sm.xs, sm.cs);
+      var feOn = sm.isPanel && $('#spFeSeg button.on') &&
+        $('#spFeSeg button.on').getAttribute('data-spfe') === 'entity';
+      var X = spatialDesign(sm, !feOn);
+      var yUse = yv, XUse = X, nm = feOn ? sm.xs.concat(sm.cs) : names;
+      if (feOn) {
+        var groups = pick(sm.entV, sm.idx).map(String);
+        yUse = groupDemean(yv, groups);
+        XUse = demeanMatrix(X, groups);
+      }
+      var model = $('#spModel').value;
+      var res = model === 'sar' ? MLSpatial.sar(yUse, XUse, sm.W, { names: nm })
+        : model === 'sem' ? MLSpatial.sem(yUse, XUse, sm.W, { names: nm })
+          : model === 'sdm' ? MLSpatial.sdm(yUse, XUse, sm.W, { names: nm })
+            : MLSpatial.slx(yUse, XUse, sm.W, { names: nm });
+      if (model === 'sar' || model === 'sdm') {
+        try {
+          res.effects = MLSpatial.effects(res, sm.W, { names: nm });
+        } catch (e1) { res.effects = null; }
+      }
+      var rm = null;
+      try { if (MLStats.sd(res.resid) > 1e-9) rm = MLSpatial.moran(res.resid, sm.W, 199); } catch (e2) { rm = null; }
+      var lm = null;
+      try { lm = MLSpatial.lmTests(yv, spatialDesign(sm, true), sm.W); } catch (e3) { lm = null; }
+      var lr = null;
+      if (model === 'sdm') {
+        try {
+          var rSar = MLSpatial.sar(yUse, XUse, sm.W, { names: nm });
+          var rSem = MLSpatial.sem(yUse, XUse, sm.W, { names: nm });
+          lr = {
+            sar: MLSpatial.lrTest(res.loglik, rSar.loglik, nm.length),
+            sem: MLSpatial.lrTest(res.loglik, rSem.loglik, nm.length)
+          };
+        } catch (e4) { lr = null; }
+      }
+      spState = { sm: sm, res: res, model: model, rm: rm, lm: lm, lr: lr, feOn: feOn };
+      renderWSummary(sm.W);
+      renderMoran(sm, sm.moran);
+      if (lm) renderLM(lm);
+      renderSpatialResult();
+      toast('空间回归完成：N=' + res.n + '，' + model.toUpperCase());
+    } catch (e) {
+      toast(e.message || '空间回归失败', true);
+    }
+  }
+
+  function buildSpatialW() {
+    if (!S.data) return toast('请先导入数据', true);
+    try {
+      var sm = spatialSample();
+      if (!sm) return;
+      spState = { sm: sm, res: null, model: null, rm: null, lm: null, lr: null, feOn: false };
+      renderWSummary(sm.W);
+      renderMoran(sm, sm.moran);
+      try {
+        renderLM(MLSpatial.lmTests(pick(sm.y, sm.idx), spatialDesign(sm, true), sm.W));
+      } catch (e1) { /* 忽略 */ }
+      toast('权重矩阵已构建：' + sm.W.Ne + ' 个空间单元');
+    } catch (e) {
+      toast(e.message || '权重矩阵构建失败', true);
+    }
   }
 
   /* ================= 初始化 ================= */
@@ -1635,6 +3352,10 @@
     regC = makePicker('#regC', 'num');
     ivEndog = makePicker('#ivEndog', 'num');
     ivInst = makePicker('#ivInst', 'num');
+    spX = makePicker('#spX', 'num');
+    spC = makePicker('#spC', 'num');
+    meC = makePicker('#meC', 'num');
+    didC = makePicker('#didC', 'num');
 
     $$('.rail-item').forEach(function (b) {
       b.addEventListener('click', function () { go(b.getAttribute('data-page')); });
@@ -1761,13 +3482,95 @@
       b.addEventListener('click', function () { setSe(b.getAttribute('data-se')); });
     });
     $('#estMethod').addEventListener('change', function () {
-      var isIV = this.value === 'iv';
+      var v = this.value;
+      var isIV = v === 'iv';
+      var isPooled = v === 'logit' || v === 'probit' || v === 'poisson' || v === 'qreg';
+      var isPanelOnly = v === 're' || v === 'fd' || v === 'abgmm';
       $('#ivBlock').style.display = isIV ? 'block' : 'none';
-      if (isIV) setFe('none');
-      else setFe(S.fe);
-      $$('#feSeg button').forEach(function (b) { b.disabled = isIV; });
+      $('#tauField').style.display = v === 'qreg' ? 'block' : 'none';
+      $('#feField').style.display = (isIV || isPooled || isPanelOnly) ? 'none' : 'block';
+      if (isIV || isPanelOnly) setFe('none');
+      else if (!isPooled) setFe(S.fe);
+      $$('#feSeg button').forEach(function (b) { b.disabled = isIV || isPooled || isPanelOnly; });
+      var hints = {
+        ols: '固定效应用个体/时间变量做组内变换；聚类标准误按所选变量聚合。',
+        re: '随机效应需要指定个体变量（面板设定），按 Swamy-Arora 分解方差分量。',
+        fd: '一阶差分需要个体与时间变量，按个体对时间排序后取差分。',
+        abgmm: '差分 GMM 需要个体与时间变量；以因变量二阶滞后作工具变量，并报告 Hansen J。',
+        iv: '工具变量不要与控制变量、内生变量重复；第一阶段 F 大于 10 才较可靠。',
+        logit: 'Logit 要求因变量为 0/1；报告 z 值、Pseudo R² 与平均边际效应。',
+        probit: 'Probit 要求因变量为 0/1；系数为潜变量尺度。',
+        poisson: 'Poisson 要求因变量为非负整数；可按聚类变量给稳健标准误。',
+        qreg: '分位数回归对异常值稳健；标准误为核密度近似，常用于中位数回归。'
+      };
+      $('#estHint').textContent = hints[v] || hints.ols;
     });
     $('#btnRun').addEventListener('click', runRegression);
+
+    // 空间计量
+    $('#spWType').addEventListener('change', function () {
+      $('#spKField').style.display = this.value === 'knn' ? 'block' : 'none';
+      $('#spBandField').style.display = this.value === 'band' ? 'block' : 'none';
+    });
+    $('#btnBuildW').addEventListener('click', buildSpatialW);
+    $('#btnRunSp').addEventListener('click', runSpatialModel);
+    $$('#spFeSeg button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        $$('#spFeSeg button').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+      });
+    });
+
+    // 机制检验
+    $$('#mechSeg button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        mechMode = b.getAttribute('data-mech');
+        $$('#mechSeg button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        var isMod = mechMode === 'mod';
+        $('#meModField').style.display = isMod ? 'block' : 'none';
+        $('#meMedField').style.display = isMod ? 'none' : 'block';
+        $('#mechTitle').textContent = isMod ? '调节效应' : '中介效应';
+        $('#mechMeta').textContent = '尚未运行';
+        $('#mechResult').innerHTML = '<div class="note" style="padding:16px 18px">在右侧选择变量后点击「运行机制检验」。</div>';
+      });
+    });
+    $$('#meFeSeg button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        meFe = b.getAttribute('data-fe');
+        $$('#meFeSeg button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      });
+    });
+    $$('#meSeSeg button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        meSe = b.getAttribute('data-se');
+        $$('#meSeSeg button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      });
+    });
+    $('#btnRunMech').addEventListener('click', runMech);
+
+    // 政策评估 DID
+    $$('#didModeSeg button').forEach(function (b) {
+      b.addEventListener('click', function () { setDIDMode(b.getAttribute('data-did')); });
+    });
+    $$('#didTypeSeg button').forEach(function (b) {
+      b.addEventListener('click', function () { setDIDType(b.getAttribute('data-dt')); });
+    });
+    $$('#didSeSeg button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        didSe = b.getAttribute('data-se');
+        $$('#didSeSeg button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        $('#didClusterField').style.display = didSe === 'cluster' ? 'block' : 'none';
+      });
+    });
+    ['#didEntity', '#didTime', '#didTreat', '#didFirst'].forEach(function (s) {
+      $(s).addEventListener('change', renderDIDStats);
+    });
+    $('#btnRunDID').addEventListener('click', runDIDAnalysis);
+    $('#btnDIDCopy').addEventListener('click', function () {
+      var text = $('#didResult').innerText.trim();
+      if (!text) return toast('还没有可复制的结果', true);
+      copyText(text);
+    });
 
     // 模型列表
     $('#modelList').addEventListener('click', function (e) {
@@ -1796,6 +3599,8 @@
     $('#diagModel').addEventListener('change', function () {
       renderDiag(currentDiagModel());
     });
+    $('#btnRobust').addEventListener('click', runRobustness);
+    $('#btnBoot').addEventListener('click', runBootstrap);
 
     // 导出
     $('#exportModelList').addEventListener('change', function (e) {
