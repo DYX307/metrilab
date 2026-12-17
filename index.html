@@ -69,9 +69,9 @@
       结果与导出<span class="rail-num">09</span>
     </button>
     <div class="rail-group">其他</div>
-    <button class="rail-item" data-page="p-deploy">
-      <svg viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>
-      发布到 GitHub
+    <button class="rail-item" data-page="p-about">
+      <svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5z"/><path d="M8 9h8M8 12h5"/></svg>
+      开发者说
     </button>
     <div class="rail-foot">
       <b>本地计算</b>
@@ -450,13 +450,13 @@
         </div>
         <div id="ivBlock" style="display:none">
           <div class="field">
-            <label>内生解释变量</label>
+            <label>内生解释变量（可选）</label>
             <div class="picker" id="ivEndog"></div>
           </div>
           <div class="field">
-            <label>工具变量</label>
+            <label>工具变量（可选）</label>
             <div class="picker" id="ivInst"></div>
-            <div class="hint">工具变量不要与控制变量、内生变量重复；第一阶段 F 值大于 10 才较可靠。</div>
+            <div class="hint">两项都填写时才估计 2SLS；任一留空则按普通回归（OLS／固定效应）估计，已选的内生变量会作为普通解释变量进入模型。工具变量不要与控制变量、内生变量重复；第一阶段 F 值大于 10 才较可靠。</div>
           </div>
         </div>
         <div class="field" id="tauField" style="display:none">
@@ -954,65 +954,25 @@
       </aside>
     </section>
 
-    <!-- ============ 发布 ============ -->
-    <section class="page" id="p-deploy">
+    <!-- ============ 开发者说 ============ -->
+    <section class="page" id="p-about">
       <div class="main">
         <div class="pg-head">
           <div>
-            <div class="crumb">Deploy · GitHub Pages</div>
-            <h1>发布到 GitHub，获得固定网址</h1>
-            <p>整个站点是纯静态文件，不需要服务器与数据库；推到 GitHub 后即可用固定链接长期访问。</p>
+            <div class="crumb">About · DYX-STA</div>
+            <h1>开发者说</h1>
+            <p>为什么做这个工具，以及它想解决什么问题。</p>
           </div>
         </div>
-        <div class="card">
-          <div class="card-h"><h3>当前线上地址</h3><span class="meta">LIVE</span></div>
-          <div class="card-b">
-            <p style="margin:0 0 10px">站点已发布在 GitHub Pages，任何电脑打开下面链接即可使用，无需安装任何软件：</p>
-            <pre class="code">https://dyx307.github.io/metrilab/</pre>
-            <p style="margin:10px 0 0">仓库地址：<code class="inline">https://github.com/DYX307/metrilab</code>，推送后 GitHub 会自动重新发布，通常一两分钟生效。</p>
-          </div>
-        </div>
+
         <div class="card">
           <div class="card-b">
-            <div class="step">
-              <div class="n">1</div>
-              <div class="body">
-                <h4>准备仓库</h4>
-                <p>在 GitHub 新建一个仓库（例如 <code class="inline">metrilab</code>），不要勾选初始化 README。然后在本站文件夹里执行：</p>
-                <pre class="code">cd 新计量\site
-git init
-git add .
-git commit -m "MetriLab 计量工坊"</pre>
-              </div>
-            </div>
-            <div class="step">
-              <div class="n">2</div>
-              <div class="body">
-                <h4>推送到 GitHub</h4>
-                <p>把下面地址中的用户名与仓库名换成你自己的：</p>
-                <pre class="code">git branch -M main
-git remote add origin https://github.com/你的用户名/metrilab.git
-git push -u origin main</pre>
-              </div>
-            </div>
-            <div class="step">
-              <div class="n">3</div>
-              <div class="body">
-                <h4>开启 Pages</h4>
-                <p>进入仓库 <b>Settings → Pages</b>，Source 选择 <b>Deploy from a branch</b>，分支选 <b>main</b>，目录选 <b>/ (root)</b>，保存。一两分钟后即可访问：</p>
-                <pre class="code">https://你的用户名.github.io/metrilab/</pre>
-                <p>目录里的 <code class="inline">.nojekyll</code> 会让 GitHub 原样发布所有文件，请勿删除。</p>
-              </div>
-            </div>
-            <div class="step">
-              <div class="n">4</div>
-              <div class="body">
-                <h4>更新版本</h4>
-                <p>以后修改了文件，只需 <code class="inline">git add . &amp;&amp; git commit -m "更新" &amp;&amp; git push</code>，Pages 会自动重新发布。</p>
-              </div>
-            </div>
+            <p style="font-size:14.5px;line-height:2;margin:0 0 14px">提到计量分析，Stata 和 EViews 往往是大家首先想到的工具。但对初学者来说，命令和代码不容易记，入门门槛不低；对已经上手的人来说，反复敲写相似代码也同样费时费力。</p>
+            <p style="font-size:14.5px;line-height:2;margin:0">于是，在耄耋的怂恿下，DYX 制作了网页工具 DYX-STA：用户可以全程零代码完成常见的各类回归分析，同时系统会自动生成对应的 Stata 代码，方便随时查验、对照和学习。为了顺应空间计量不断发展的趋势，DYX-STA 还特意加入了空间计量方法，让工具在易用的同时也能覆盖更前沿的分析需求。</p>
+            <div style="margin-top:18px;text-align:right;color:#5A6B7C;font-size:13px">— DYX</div>
           </div>
         </div>
+
         <div class="card">
           <div class="card-h"><h3>关于数据与隐私</h3><span class="meta">PRIVACY</span></div>
           <div class="card-b note">
@@ -1034,16 +994,22 @@ git push -u origin main</pre>
         </div>
       </div>
       <aside class="params">
-        <div class="params-title">上线前检查<span>CHECKLIST</span></div>
+        <div class="params-title">关于本站<span>ABOUT</span></div>
         <div class="field">
-          <label class="check"><input type="checkbox">文件名与路径大小写一致</label>
-          <label class="check"><input type="checkbox">目录含 <code class="inline">.nojekyll</code></label>
-          <label class="check"><input type="checkbox">用手机打开检查排版</label>
-          <label class="check"><input type="checkbox">上传示例数据跑通一次回归</label>
+          <label>名称</label>
+          <div class="note">DYX-STA（界面英文名 MetriLab），纯静态网页，打开链接即可使用。</div>
         </div>
         <div class="field">
-          <label>本地预览</label>
-          <div class="note">直接双击 <code class="inline">index.html</code> 即可使用；若浏览器限制本地文件读取，可在目录里运行 <code class="inline">python -m http.server 8000</code>，再打开 <code class="inline">http://localhost:8000</code>。</div>
+          <label>数据与隐私</label>
+          <div class="note">所有计算都在你自己的浏览器里完成，不上传任何服务器；刷新页面后数据与模型不会保留，需要时请及时导出。</div>
+        </div>
+        <div class="field">
+          <label>反馈</label>
+          <div class="note">发现问题或有想加入的方法，欢迎在 GitHub 仓库 <code class="inline">DYX307/metrilab</code> 提 Issue。</div>
+        </div>
+        <div class="field">
+          <label>当前地址</label>
+          <div class="note"><code class="inline">https://dyx307.github.io/metrilab/</code></div>
         </div>
       </aside>
     </section>
