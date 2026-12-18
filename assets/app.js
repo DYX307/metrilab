@@ -1029,6 +1029,7 @@
     if (t === 're') return '随机效应 RE';
     if (t === 'fd') return '一阶差分 FD';
     if (t === 'abgmm') return '差分 GMM';
+    if (t === 'sysgmm') return '系统 GMM';
     if (t === 'logit') return 'Logit';
     if (t === 'probit') return 'Probit';
     if (t === 'poisson') return 'Poisson';
@@ -1039,7 +1040,9 @@
   function specString(m) {
     var t = m.res.type;
     if (t === 'iv') return 'IV-2SLS';
-    if (t === 're' || t === 'fd' || t === 'abgmm') return '面板 · ' + (t === 'abgmm' ? '差分 GMM' : t.toUpperCase());
+    if (t === 're' || t === 'fd' || t === 'abgmm' || t === 'sysgmm') {
+      return '面板 · ' + (t === 'abgmm' ? '差分 GMM' : t === 'sysgmm' ? '系统 GMM' : t.toUpperCase());
+    }
     if (t === 'sar' || t === 'sem' || t === 'sdm' || t === 'slx') {
       return t.toUpperCase() + ' 空间模型' + (m.feMode === 'entity' ? ' · 个体 FE' : '');
     }
@@ -1094,7 +1097,7 @@
         res = MLStats.ivreg(specI);
         regressors = cs.concat(endog);
         sampleIdx = idxI;
-      } else if (est === 're' || est === 'fd' || est === 'abgmm') {
+      } else if (est === 're' || est === 'fd' || est === 'abgmm' || est === 'sysgmm') {
         if (!xs.length) return toast('请选择核心解释变量', true);
         if (!feEntity) return toast('请选择个体变量（面板设定）', true);
         if (est !== 're' && !feTime) return toast('请选择时间变量（面板设定）', true);
@@ -1114,7 +1117,8 @@
           cluster: se === 'cluster' ? pick(cluster, idxP) : null,
           clusterName: se === 'cluster' ? cluster : null
         };
-        res = est === 're' ? MLEcon.re(specP) : est === 'fd' ? MLEcon.fd(specP) : MLEcon.abgmm(specP);
+        res = est === 're' ? MLEcon.re(specP) : est === 'fd' ? MLEcon.fd(specP) :
+          est === 'sysgmm' ? MLEcon.sysgmm(specP) : MLEcon.abgmm(specP);
         sampleIdx = idxP;
       } else if (est === 'logit' || est === 'probit' || est === 'poisson' || est === 'qreg') {
         if (!xs.length) return toast('请选择核心解释变量', true);
@@ -1173,7 +1177,7 @@
       var model = {
         id: 'm' + (++S.seq), name: nm, res: res, est: (est === 'iv' && !doIV) ? 'ols' : est, y: y, xs: xs, cs: cs,
         endog: doIV ? ivE : [], inst: doIV ? ivI : [],
-        feMode: (est === 're' || est === 'fd' || est === 'abgmm') ? 'none' : feMode,
+        feMode: (est === 're' || est === 'fd' || est === 'abgmm' || est === 'sysgmm') ? 'none' : feMode,
         feEntity: feEntity, feTime: feTime, se: est === 'qreg' ? 'ols' : se, cluster: cluster,
         idx: sampleIdx, saved: false, created: new Date()
       };
@@ -1193,12 +1197,14 @@
   function renderResult(m) {
     var r = m.res;
     var t = r.type;
-    var isZ = t === 'logit' || t === 'probit' || t === 'poisson' || t === 'qreg' || t === 'abgmm';
-    var seLabel = m.se === 'ols' ? '普通标准误' : m.se === 'hc1' ? '异方差稳健标准误（HC1）' :
+    var isZ = t === 'logit' || t === 'probit' || t === 'poisson' || t === 'qreg' || t === 'abgmm' || t === 'sysgmm';
+    var seLabel = (t === 'abgmm' || t === 'sysgmm') ? '一步 GMM · 按个体聚类稳健标准误' :
+      m.se === 'ols' ? '普通标准误' : m.se === 'hc1' ? '异方差稳健标准误（HC1）' :
       m.se === 'hc3' ? '异方差稳健标准误（HC3）' : '聚类稳健标准误（' + m.cluster + '）';
     var feLabel = t === 'iv' ? '无' : (t === 'logit' || t === 'probit' || t === 'poisson' || t === 'qreg') ? '混合截面' :
       (t === 're' ? '随机效应（' + m.feEntity + '）' : t === 'fd' ? '一阶差分（' + m.feEntity + '）' :
         t === 'abgmm' ? '差分 GMM（' + m.feEntity + '）' :
+        t === 'sysgmm' ? '系统 GMM（' + m.feEntity + '）' :
           (m.feMode === 'none' ? '无' :
             (m.feMode === 'entity' ? '个体固定效应（' + m.feEntity + '）' : '个体＋时间固定效应（' + m.feEntity + '，' + m.feTime + '）')));
     var html = '<div class="card-b">' +
@@ -1217,10 +1223,12 @@
       })() : '') +
       (t === 'iv' && r.sarganDf > 0 ? '<span class="tag ' + (r.sarganP < 0.1 ? 'warn' : 'ok') +
         '">Sargan = ' + fmt(r.sargan, 2) + '（df=' + r.sarganDf + '，p=' + fmt(r.sarganP, 3) + '）</span>' : '') +
-      (t === 'abgmm' ? (r.hansenDf > 0 ?
+      (t === 'abgmm' || t === 'sysgmm' ? (r.hansenDf > 0 ?
         '<span class="tag ' + (r.hansenP < 0.1 ? 'warn' : 'ok') + '">Hansen J = ' +
         fmt(r.hansenJ, 2) + '（df=' + r.hansenDf + '，p=' + fmt(r.hansenP, 3) + '）</span>' :
         '<span class="tag">恰好识别（无过度识别检验）</span>') : '') +
+      (t === 'sysgmm' ? '<span class="tag">工具变量 ' + r.instrumentCount + ' 个 · 个体 ' + r.nGroups +
+        ' 个 · 差分/水平方程各 ' + (r.n / 2) + ' 行</span>' : '') +
       (t === 're' ? '<span class="tag">σu=' + fmt(r.sigma_u, 3) + ' / σε=' + fmt(r.sigma_e, 3) + '</span>' : '') +
       '<span class="tag">样本 ' + (r.design && r.design.length ? r.design.length : r.n) + '</span></div>' +
       '</div>' +
@@ -1238,7 +1246,7 @@
     html += '</tbody></table></div>' +
       '<div class="stat-strip"><div><div class="lab">观测数</div><div class="val">' + r.n + '</div></div>' +
       '<div><div class="lab">' + ((t === 'logit' || t === 'probit' || t === 'poisson') ? 'Pseudo R²' :
-        (m.feMode === 'none' || t === 'fd' || t === 're' || t === 'qreg' || t === 'abgmm' ? 'R²' : '组内 R²')) +
+        (m.feMode === 'none' || t === 'fd' || t === 're' || t === 'qreg' || t === 'abgmm' || t === 'sysgmm' ? 'R²' : '组内 R²')) +
       '</div><div class="val">' + fmt(r.r2, 4) + '</div></div>' +
       '<div><div class="lab">' + ((t === 'logit' || t === 'probit' || t === 'poisson') ? '对数似然' : '调整 R²') +
       '</div><div class="val">' + ((t === 'logit' || t === 'probit' || t === 'poisson') ? fmt(r.loglik, 1) : fmt(r.r2adj, 4)) + '</div></div>' +
@@ -1302,6 +1310,10 @@
     } else if (m.est === 'abgmm') {
       lines.push('xtset ' + m.feEntity + ' ' + m.feTime);
       lines.push('xtabond2 ' + y + ' L.' + y + ' ' + rhs + ', gmm(L.' + y + ') iv(' + rhs + ') noleveleq robust');
+      lines.push('estat abond');
+    } else if (m.est === 'sysgmm') {
+      lines.push('xtset ' + m.feEntity + ' ' + m.feTime);
+      lines.push('xtabond2 ' + y + ' L.' + y + ' ' + rhs + ', gmm(L.' + y + ') iv(' + rhs + ') robust');
       lines.push('estat abond');
     } else if (m.est === 'logit' || m.est === 'probit') {
       lines.push(m.est + ' ' + y + ' ' + rhs + (vce ? ', ' + vce : ''));
@@ -3489,18 +3501,24 @@
       var v = this.value;
       var isIV = v === 'iv';
       var isPooled = v === 'logit' || v === 'probit' || v === 'poisson' || v === 'qreg';
-      var isPanelOnly = v === 're' || v === 'fd' || v === 'abgmm';
+      var isPanelOnly = v === 're' || v === 'fd' || v === 'abgmm' || v === 'sysgmm';
       $('#ivBlock').style.display = isIV ? 'block' : 'none';
       $('#tauField').style.display = v === 'qreg' ? 'block' : 'none';
       $('#feField').style.display = (isIV || isPooled || isPanelOnly) ? 'none' : 'block';
       if (isIV || isPanelOnly) setFe('none');
       else if (!isPooled) setFe(S.fe);
       $$('#feSeg button').forEach(function (b) { b.disabled = isIV || isPooled || isPanelOnly; });
+      // 面板方法不经过固定效应分段按钮，直接允许指定个体与时间变量
+      if (isPanelOnly) {
+        $('#feEntityField').style.display = 'block';
+        $('#feTimeField').style.display = 'block';
+      }
       var hints = {
         ols: '固定效应用个体/时间变量做组内变换；聚类标准误按所选变量聚合。',
         re: '随机效应需要指定个体变量（面板设定），按 Swamy-Arora 分解方差分量。',
         fd: '一阶差分需要个体与时间变量，按个体对时间排序后取差分。',
         abgmm: '差分 GMM 需要个体与时间变量；以因变量二阶滞后作工具变量，并报告 Hansen J。',
+        sysgmm: '系统 GMM（Blundell-Bond）把差分方程与水平方程联立：差分方程用 y 的二、三阶滞后作工具变量，水平方程用 Δy、Δx 的一阶滞后作工具变量，标准误按个体聚类，并报告 Hansen J 与工具变量个数。适合因变量高度持续、差分 GMM 弱工具的情形。',
         iv: '内生变量与工具变量均为可选：两项都填写时估计 2SLS，留空则按普通回归估计；第一阶段 F 大于 10 才较可靠。',
         logit: 'Logit 要求因变量为 0/1；报告 z 值、Pseudo R² 与平均边际效应。',
         probit: 'Probit 要求因变量为 0/1；系数为潜变量尺度。',

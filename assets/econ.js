@@ -544,8 +544,8 @@
     var A2 = zerosM(kx, kx), rhs = zeros(kx);
     for (a = 0; a < Z[0].length; a++) {
       for (b = 0; b < kx; b++) {
-        rhs[b] += ZXm[a][b] * ZYm[a];
-        for (var c2 = 0; c2 < kx; c2++) A2[b][c2] += ZXm[a][b] * ZXm[a][c2];
+        rhs[b] += ZX[a][b] * ZYm[a];
+        for (var c2 = 0; c2 < kx; c2++) A2[b][c2] += ZX[a][b] * ZXm[a][c2];
       }
     }
     var A2i = inv(A2);
@@ -566,7 +566,7 @@
         var zzRow = Z[q][zz];
         if (!zzRow) continue;
         for (var w = 0; w < Z[0].length; w++) {
-          for (b = 0; b < kx; b++) rowS[b] += ZXm[w][b] * ZZi[w][zz] * zzRow * resid[q];
+          for (b = 0; b < kx; b++) rowS[b] += ZX[w][b] * ZZi[w][zz] * zzRow * resid[q];
         }
       }
       score.push(rowS);
@@ -589,6 +589,140 @@
       resid: resid, fitted: fitted, design: Xm, designNames: names,
       hansenJ: J, hansenDf: dfJ, hansenP: dfJ > 0 ? chi2P(J, dfJ) : NaN,
       instrumentCount: Z[0].length,
+      seType: 'cluster', clusterName: spec.clusterName || '个体'
+    };
+  }
+
+  /* ============ 动态面板：系统 GMM（Blundell-Bond 一步） ============ */
+  /* 差分方程与水平方程联立：
+   *   差分方程 Δy_it = ρΔy_i,t-1 + Δx_it β + Δε_it，工具变量为 y_i,t-2、y_i,t-3 与 Δx_it；
+   *   水平方程 y_it = ρy_i,t-1 + x_it β + η_i + ε_it，工具变量为 Δy_i,t-1 与 Δx_i,t-1。
+   * 两个方程共享同一组系数，工具变量矩阵按方程块对角排列。 */
+  function sysgmm(spec) {
+    var y = spec.y, n = y.length, X = buildX(spec);
+    var names = ['L.' + (spec.yname || 'y')].concat(spec.xnames || []);
+    var groups = spec.fe[0].groups, time = spec.time;
+    var buckets = {}, order = [];
+    for (var i = 0; i < n; i++) {
+      var g = groups[i];
+      if (!buckets[g]) { buckets[g] = []; order.push(g); }
+      buckets[g].push(i);
+    }
+    var rows = [];
+    for (var oi = 0; oi < order.length; oi++) {
+      var idx = buckets[order[oi]].slice().sort(function (a, b) { return time[a] - time[b]; });
+      for (var t = 2; t < idx.length; t++) {
+        var i0 = idx[t], i1 = idx[t - 1], i2 = idx[t - 2];
+        var dx = [], xl = [], dprev = [];
+        for (var j = 1; j < X[0].length; j++) {
+          dx.push(X[i0][j] - X[i1][j]);
+          xl.push(X[i0][j]);
+          dprev.push(X[i1][j] - X[i2][j]);
+        }
+        rows.push({
+          g: order[oi],
+          yd: y[i0] - y[i1], xd: [y[i1] - y[i2]].concat(dx),
+          zd: [y[i2], t >= 3 ? y[idx[t - 3]] : 0].concat(dx),
+          yl: y[i0], xx: [y[i1]].concat(xl),
+          zl: [y[i1] - y[i2]].concat(dprev)
+        });
+      }
+    }
+    if (rows.length < 15) throw new Error('系统 GMM 需要更多面板观测（至少 15 个可差分个体-年份）');
+    var kx = rows[0].xd.length, pz = rows[0].zd.length + rows[0].zl.length;
+    var Y = [], Xm = [], Z = [], grp = [];
+    for (var r = 0; r < rows.length; r++) {
+      var rw = rows[r], i;
+      var zd = rw.zd.concat(zeros(rw.zl.length));
+      var zl = zeros(rw.zd.length).concat(rw.zl);
+      Y.push(rw.yd); Xm.push(rw.xd); Z.push(zd); grp.push(rw.g);
+      Y.push(rw.yl); Xm.push(rw.xx); Z.push(zl); grp.push(rw.g);
+    }
+    var m = Y.length;
+    // 去掉全为零的工具变量列（短面板中高阶滞后可能完全缺失）
+    var keep = [];
+    for (var c = 0; c < pz; c++) {
+      var nz = false;
+      for (var q = 0; q < m; q++) if (Math.abs(Z[q][c]) > 1e-12) { nz = true; break; }
+      if (nz) keep.push(c);
+    }
+    if (keep.length <= kx) throw new Error('工具变量数量不足，无法识别系统 GMM');
+    if (keep.length < pz) {
+      Z = Z.map(function (row) { return keep.map(function (k) { return row[k]; }); });
+      pz = keep.length;
+    }
+    var A1 = inv(xtx(Xm));
+    if (!A1) throw new Error('系统方程解释变量共线');
+    // 一步 2SLS：beta = (X'Z (Z'Z)^-1 Z'X)^-1 X'Z (Z'Z)^-1 Z'y
+    var ZZi = inv(xtx(Z));
+    if (!ZZi) throw new Error('工具变量矩阵奇异');
+    var ZX = zerosM(pz, kx), Zy = zeros(pz), a, b, c2;
+    for (q = 0; q < m; q++) {
+      for (a = 0; a < pz; a++) {
+        Zy[a] += Z[q][a] * Y[q];
+        for (b = 0; b < kx; b++) ZX[a][b] += Z[q][a] * Xm[q][b];
+      }
+    }
+    var ZXm = [], ZYm = [];
+    for (a = 0; a < pz; a++) {
+      var r1 = zeros(kx), s1 = 0;
+      for (var c3 = 0; c3 < pz; c3++) {
+        for (b = 0; b < kx; b++) r1[b] += ZZi[a][c3] * ZX[c3][b];
+        s1 += ZZi[a][c3] * Zy[c3];
+      }
+      ZXm.push(r1); ZYm.push(s1);
+    }
+    var A2 = zerosM(kx, kx), rhs = zeros(kx);
+    for (a = 0; a < pz; a++) {
+      for (b = 0; b < kx; b++) {
+        rhs[b] += ZX[a][b] * ZYm[a];
+        for (c2 = 0; c2 < kx; c2++) A2[b][c2] += ZX[a][b] * ZXm[a][c2];
+      }
+    }
+    var A2i = inv(A2);
+    if (!A2i) throw new Error('系统 GMM 矩阵奇异');
+    var beta = zeros(kx);
+    for (b = 0; b < kx; b++) {
+      var s2 = 0;
+      for (c2 = 0; c2 < kx; c2++) s2 += A2i[b][c2] * rhs[c2];
+      beta[b] = s2;
+    }
+    var resid = [], fitted = [], ssr = 0;
+    for (q = 0; q < m; q++) {
+      var f = dot(Xm[q], beta);
+      fitted.push(f); resid.push(Y[q] - f);
+      ssr += resid[q] * resid[q];
+    }
+    // 按个体聚类的稳健方差
+    var score = [];
+    for (q = 0; q < m; q++) {
+      var rowS = zeros(kx);
+      for (var zz = 0; zz < pz; zz++) {
+        var zzRow = Z[q][zz];
+        if (!zzRow) continue;
+        for (var w = 0; w < pz; w++) {
+          for (b = 0; b < kx; b++) rowS[b] += ZX[w][b] * ZZi[w][zz] * zzRow * resid[q];
+        }
+      }
+      score.push(rowS);
+    }
+    var gs = groupScores(score, grp);
+    var V = sandwich(A2i, gs.sums, m, kx, (gs.G / (gs.G - 1)) * ((m - 1) / (m - kx)));
+    // Hansen J（差分方程与水平方程的全部矩条件）
+    var gbar = zeros(pz);
+    for (q = 0; q < m; q++) for (var a3 = 0; a3 < pz; a3++) gbar[a3] += Z[q][a3] * resid[q];
+    var J = 0;
+    for (a3 = 0; a3 < pz; a3++) for (var b3 = 0; b3 < pz; b3++) J += gbar[a3] * ZZi[a3][b3] * gbar[b3];
+    J = J / m;
+    var dfJ = pz - kx;
+    var sst = 0;
+    for (q = 0; q < m; q++) sst += Y[q] * Y[q];
+    return {
+      type: 'sysgmm', coefs: coefRows(beta, V, names, 'z'), n: m, k: kx, df: m - kx,
+      r2: sst > 0 ? 1 - ssr / sst : NaN, r2adj: NaN, sigma: Math.sqrt(ssr / Math.max(m - kx, 1)),
+      resid: resid, fitted: fitted, design: Xm, designNames: names,
+      hansenJ: J, hansenDf: dfJ, hansenP: dfJ > 0 ? chi2P(J, dfJ) : NaN,
+      instrumentCount: pz, nGroups: order.length, nEquations: 2,
       seType: 'cluster', clusterName: spec.clusterName || '个体'
     };
   }
@@ -832,6 +966,7 @@
     re: re,
     fd: fd,
     abgmm: abgmm,
+    sysgmm: sysgmm,
     hausman: hausman,
     resetTest: resetTest,
     dwhTest: dwhTest,

@@ -428,6 +428,7 @@
             <option value="re">随机效应（RE）</option>
             <option value="fd">一阶差分（FD）</option>
             <option value="abgmm">动态面板（差分 GMM）</option>
+            <option value="sysgmm">动态面板（系统 GMM）</option>
             <option value="iv">两阶段最小二乘（IV / 2SLS）</option>
             <option value="logit">Logit（二值选择）</option>
             <option value="probit">Probit（二值选择）</option>
@@ -982,14 +983,14 @@
         <div class="card">
           <div class="card-h"><h3>已实现的方法范围</h3><span class="meta">SCOPE</span></div>
           <div class="card-b note">
-            <b>估计：</b>OLS、HC1/HC3 稳健标准误、一维聚类标准误、个体固定效应、双向固定效应、两阶段最小二乘（第一阶段 F 值 + Sargan 过度识别检验）、随机效应（Swamy-Arora）、一阶差分、动态面板差分 GMM（Arellano-Bond 一步，含 Hansen J）、Logit/Probit（含平均边际效应）、Poisson、分位数回归。<br>
+            <b>估计：</b>OLS、HC1/HC3 稳健标准误、一维聚类标准误、个体固定效应、双向固定效应、两阶段最小二乘（第一阶段 F 值 + Sargan 过度识别检验）、随机效应（Swamy-Arora）、一阶差分、动态面板差分 GMM（Arellano-Bond 一步，含 Hansen J）、系统 GMM（Blundell-Bond 一步，差分与水平方程联立，含 Hansen J）、Logit/Probit（含平均边际效应）、Poisson、分位数回归。<br>
             <b>检验：</b>VIF、Breusch-Pagan、Jarque-Bera、RESET、Hausman（FE vs RE）、DWH 内生性、Pesaran CD 截面相关、Wooldridge 序列相关、Fisher-ADF 面板单位根、相关系数显著性、Bootstrap 系数检验（200/500/1000 次，按观测行或按个体／聚类整群重抽样，给出 Bootstrap 标准误、百分位 95% 置信区间与经验 p 值）。<br>
             <b>稳健性：</b>缩尾 1%、剔除影响点、核心变量滞后一期、去控制变量、更换标准误与聚类层级、剔除首尾年份的一键变体对比，附系数森林图、Bootstrap 标准误（B=200）与安慰剂检验（250 次随机置换）。<br>
             <b>机制：</b>调节效应（交互项中心化、均值 ±1 个标准差的简单斜率、交互项 Bootstrap 区间）与中介效应（逐步法、Sobel 检验、Bootstrap 间接效应区间、中介占比、部分／完全中介判读）。<br>
             <b>政策评估（DID）：</b>两期 2×2（含四格均值表）、多期／交错处理（首次处理年份）、连续强度 DID；事件研究（含端点合并与事件研究图）；平行趋势检验专页（前置系数联合检验、政策前线性趋势差异检验、多期 Sun–Abraham 前置联合检验，并给出通过／未通过判读）；Callaway–Sant'Anna 分组-时期 ATT（整群 Bootstrap 区间、事件时间／分组聚合、前置平均检验）与 Sun–Abraham 交互加权；PSM-DID（Logit 倾向得分、最近邻卡尺匹配、标准化偏差平衡表、匹配样本 DID）；三重差分 DDD；安慰剂检验（随机重排处理分配，经验 p 值）。<br>
             <b>空间：</b>反距离／反距离平方／K 近邻／距离阈值四类权重矩阵（可行标准化，面板按期内邻接展开）、Moran's I 与局部 LISA（含置换检验）、Anselin 四个 LM 检验、SLX／SAR／SEM／SDM（剖面似然估计）、直接—间接—总效应分解、LR 模型比较、残差 Moran 检验。<br>
             <b>导出：</b>三线表预览，一键导出 Word（.doc）、LaTeX、CSV 与当前数据；每个模型同时给出等价的 Stata 命令，便于复核。<br>
-            <b>未包含：</b>系统 GMM、空间 Probit、空间动态面板、多水平模型、多重插补、Goodman-Bacon 分解与合成控制法——这些方法在纯浏览器端实现的数值可靠性不足或超出当前范围，故未纳入。
+            <b>未包含：</b>空间 Probit、空间动态面板、多水平模型、多重插补、Goodman-Bacon 分解与合成控制法——这些方法在纯浏览器端实现的数值可靠性不足或超出当前范围，故未纳入。
           </div>
         </div>
       </div>
